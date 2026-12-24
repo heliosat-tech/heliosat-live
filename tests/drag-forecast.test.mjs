@@ -4,7 +4,7 @@ import { altitudeFromRevolutions, deltaV, deltaVFrom, dragPerCoefficient, nodeDr
 import { altitudeLimit, createSun, dayOf, DAY_MS, daysToLose, fitSatellite, freeFall, isoOf, meanLoss, outlook, pastOf, REENTRY_KM, runsOut, YEAR_DAYS } from "../src/lib/drag-forecast.ts";
 import { aimAt, areaFor, designOrbit, doubtOf, evaluate, planFromQuery, planToQuery, possibleFalls, PRESETS, resolveCraft, resultToCsv, searchCatalogue, seriesRows, startingPlan, stretchBudget, unknownCraft } from "../src/lib/drag-plan.ts";
 import { between, datesBetween, duration, durationRange, fallDates, fallLead, force, inScenarios, likelihood, mass, massRange, metres, pastLead, propellantLead, reserveOf, speed, tidy, tradeLead, verdict } from "../src/lib/drag-words.ts";
-import { parseForecast, parseObserved, parsePrediction } from "../src/lib/solar-outlook.ts";
+import { parseForecast, parseObserved, parsePrediction, parseStorms } from "../src/lib/solar-outlook.ts";
 import { createOutlookService } from "../src/lib/solar-outlook-service.ts";
 import { file, history, near, NOW, plain, read, revolutions, solar, sun, table, TODAY, usual } from "./drag-helpers.mjs";
 
@@ -460,7 +460,7 @@ test("dates that share the month or the year say it once", () => {
   const say = (a, b) => plain(datesBetween(a, b)), nb = text => text.replaceAll(" ", "\u00a0");
   assert.equal(say(nb("26 Dec 2026"), nb("29 Dec 2026")), "26 to 29 Dec 2026"); assert.equal(say(nb("26 Nov 2026"), nb("29 Dec 2026")), "26 Nov to 29 Dec 2026");
   assert.equal(say(nb("Mar 2027"), nb("May 2027")), "Mar to May 2027"); assert.equal(say(nb("Dec 2026"), nb("Feb 2027")), "Dec 2026 to Feb 2027"); assert.equal(say("2034", "2036"), "2034 to 2036");
-  assert.equal(say("2034", nb("over 100 years")), "2034 to over 100 years");
+  assert.equal(say("2034", nb("over 100 years")), "2034 to over 100 years"); assert.equal(say(nb("19 Apr 2024"), nb("19 Apr 2024")), "19 Apr 2024");
 });
 
 test("a fall is dated by the day, the month or the year, depending on how far it is", () => {
@@ -524,6 +524,7 @@ const days = (first, count, make) => Array.from({ length: count }, (_, k) => mak
 const feeds = {
   Ap: { datetime: days("2026-10-01", 60, time => time), Ap: Array(60).fill(7) },
   Fobs: { datetime: days("2026-10-01", 60, time => time), Fobs: days("2026-10-01", 60, (_, k) => k === 5 ? 900 : 130) },
+  Kp: { datetime: days("2026-10-01", 60, time => time).flatMap(time => [time, time.replace("T00", "T03")]), Kp: days("2026-10-01", 60, (_, k) => k === 9 ? [6.667, 8] : k === 20 ? [6.333, 6.333] : k === 30 ? [null, 7] : [2, 3.333]).flat() },
   "45-day": { issued: "2026-12-16T00:00:00Z", data: days("2026-12-16", 45, time => time).flatMap(time => [{ time, metric: "ap", value: 8 }, { time, metric: "f107", value: 125 }]) },
   predicted: days("2026-12-01", 24, (_, k) => ({ "time-tag": `${2026 + Math.floor((11 + k) / 12)}-${String((11 + k) % 12 + 1).padStart(2, "0")}`, "predicted_f10.7": 120 - k })),
 };
@@ -534,6 +535,7 @@ test("the solar feeds are read as published and refused when they are not", () =
   const forecast = parseForecast(feeds["45-day"]);
   assert.equal(forecast.start, "2026-12-16"); assert.equal(forecast.ap.length, 45);
   assert.deepEqual(parsePrediction(feeds.predicted).f107.slice(0, 3), [120, 119, 118]);
+  assert.deepEqual(parseStorms(feeds.Kp).days, [["2026-10-10", 24], ["2026-10-31", 21]], "the highest Kp of each day, from 7- on"); assert.throws(() => parseStorms({ datetime: [], Kp: [1] }), /GFZ/); assert.throws(() => parseStorms({ datetime: ["2026-10-01T00:00:00Z"], Kp: [9] }), /Too few/);
   assert.throws(() => parseObserved({ datetime: [], Ap: [1] }, feeds.Fobs), /GFZ/); assert.throws(() => parseForecast({}), /NOAA/);
   assert.throws(() => parseForecast({ issued: "", data: feeds["45-day"].data.filter((_, k) => k < 20 || k > 23) }), /Incomplete/); assert.throws(() => parsePrediction([{}]), /NOAA/);
 });
@@ -547,14 +549,20 @@ test("each solar source is cached on its own, and an old copy stands in for a so
   };
   const get = createOutlookService({ fetcher, now: () => clock });
   const [first] = await Promise.all([get(), get()]);
-  assert.equal(calls, 4, "simultaneous requests share one download"); assert.deepEqual(first.warnings, []); assert.equal(first.forecast.f107[0], 125);
-  clock += 3600_000; await get(); assert.equal(calls, 4);
+  assert.equal(calls, 5, "simultaneous requests share one download"); assert.deepEqual(first.warnings, []); assert.equal(first.forecast.f107[0], 125); assert.equal(first.storms.days.length, 2);
+  clock += 3600_000; await get(); assert.equal(calls, 5);
   clock += 3 * 3600_000; broken = ["45-day"];
   const later = await get();
   assert.equal(later.forecast.f107[0], 125); assert.equal(later.warnings.length, 1); assert.match(later.warnings[0], /45-day.*copy in use is from 2026-12-16/);
   const before = calls; await get(); assert.equal(calls, before, "a failing source is not asked again at once");
   clock += 8 * 24 * 3600_000;
   assert.equal((await get()).forecast, null, "a week-old forecast is dropped");
+});
+
+test("nobody is told when only the storms of the chart are missing", async () => {
+  const fetcher = async url => { const key = Object.keys(feeds).find(name => String(url).includes(name) || String(url).includes(`index=${name}`)); return key === "Kp" ? new Response("down", { status: 503 }) : Response.json(feeds[key]); };
+  const outlook = await createOutlookService({ fetcher, now: () => NOW })();
+  assert.equal(outlook.storms, null); assert.deepEqual(outlook.warnings, []); assert.ok(outlook.observed && outlook.forecast && outlook.prediction);
 });
 
 test("zero propellant is distinct from an unspecified fuel load", () => {

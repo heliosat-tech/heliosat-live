@@ -22,7 +22,7 @@ const Key = ({ kind, children }: { kind: string; children: ReactNode }) => <span
 function Tile({ label, value, children }: { label: string; value: string; children: ReactNode }) {
   return <div className="df-tile"><span>{label}</span><strong>{sentence(value)}</strong><p>{children}</p></div>;
 }
-function Card({ title, lead, children }: { title: string; lead?: ReactNode; children: ReactNode }) {
+function Card({ title, lead, children }: { title: string; lead?: ReactNode; children?: ReactNode }) {
   return <section className="df-card"><h3>{title}</h3>{lead && <p className="df-lead">{lead}</p>}{children}</section>;
 }
 
@@ -128,14 +128,17 @@ function Tiles({ result, craft, flying, fit, estimate }: Context) {
 export function History({ past, fit, name, id, sun, link = true }: Pick<Context, "past" | "fit" | "name" | "id" | "sun"> & { link?: boolean }) {
   if (!past || !fit || past.points.length < 3) return null;
   const { months, coefficient, spread, method } = fit, boosts = method === "boosts", odd = oddMonths(months).size > 0;
-  return <Card title={link ? "Its history so far" : past.quiet ? "How does its drag follow the Sun?" : "What was the Sun doing meanwhile?"} lead={<Rich>{pastLead(past, fit.share >= 0.5, sun.today)}</Rich>}>
-    <div className="df-legend">{months.length > 0 && <><Key kind="dot">Measured from its public orbit</Key>{odd && <Key kind="ring">Odd month, probably because it was manoeuvring</Key>}<Key kind="line">Our model</Key></>}{past.quiet && <Key kind="shade">The two years compared above</Key>}</div>
-    <HistoryChart past={past} months={months}/>
-    <p className="df-foot">An active Sun heats the upper atmosphere, which swells. The satellite then meets more air and falls faster, so {months.length ? "the second panel follows the third" : "drag follows the bottom panel"}. It also falls faster the lower it flies. F10.7 is the usual measure of how active the Sun is, the radio signal it emits at 10.7 cm.</p>
+  const why = method === "recent" ? `its engine was running most of the time. We can only tell its drag apart in the last ${Math.round(fit.usedMonths * 30.4375)} days, while it has been coming down on its own.`
+    : "it corrects its orbit too often, or has been up for too little time, to measure it.";
+  // Without any month to draw, there would only be the activity of the Sun, which is already on the chart above.
+  if (!link && !months.length) return <Card title="How does its drag follow the Sun?" lead={`We cannot tell from its past, because ${why}`}/>;
+  return <Card title={link ? "Its history so far" : "How does its drag follow the Sun?"} lead={<Rich>{pastLead(past, fit.share >= 0.5, sun.today)}</Rich>}>
+    <div className={link ? undefined : "df-beside"}><div><div className="df-legend">{months.length > 0 && <><Key kind="dot">Measured from its public orbit</Key>{odd && <Key kind="ring">Odd month, probably because it was manoeuvring</Key>}<Key kind="line">Our model</Key></>}{past.quiet && <Key kind="shade">The two years compared above</Key>}</div>
+    <HistoryChart past={past} months={months} altitude={link}/></div><div>
+    <p className="df-foot">An active Sun heats the upper atmosphere, which swells. The satellite then meets more air and comes down faster. {months.length > 0 && "That is why the second line goes down when the first one goes up. "}It also comes down faster the lower it flies. F10.7 is the usual measure of how active the Sun is, the radio signal it emits at 10.7 cm.</p>
     {months.length > 0 && coefficient && spread ? <p className="df-foot">{boosts ? `${name} boosts too often to watch it fall, so each dot adds up the altitude that its boosts won back.` : "Each dot leaves out the days around its boosts."} The model uses a single number for the satellite, a ballistic coefficient of {tidy(coefficient, 3)} m²/kg measured over the {fit.usedMonths} months up to {monthYear(Math.min(fit.day, months[months.length - 1].start / DAY_MS + 15))}. In that time, two out of three {boosts ? "half-years" : "months"} are within {Math.max(1, Math.round(spread * 100))}% of it.{past.different && ` Until ${past.different.until} it lost ${past.different.more ? "more" : "less"} than the line says, probably because its shape or its mass was different.`}</p>
-      : method === "recent" ? <p className="df-foot">There is no panel with the altitude it loses because its engine was running most of the time. We can only tell its drag apart in the last {Math.round(fit.usedMonths * 30.4375)} days, while it has been coming down on its own.</p>
-      : <p className="df-foot">There is no panel with the altitude it loses because it corrects its orbit too often, or has been up for too little time, to measure it.</p>}
-    {link && id !== null && <p className="df-foot"><MissionLink href={`?view=analysis&sat=${id}`}>See its manoeuvres one by one in Orbit history</MissionLink></p>}
+      : <p className="df-foot">There is no line with the altitude it loses because {why}</p>}
+    {link && id !== null && <p className="df-foot"><MissionLink href={`?view=analysis&sat=${id}`}>See its manoeuvres one by one in Orbit history</MissionLink></p>}</div></div>
   </Card>;
 }
 

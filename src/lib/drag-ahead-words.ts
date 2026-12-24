@@ -23,7 +23,7 @@ const whole = ({ name, altitude, typical }: Subject) => typical ? `${name} at ${
 
 /** Days: storms. */
 export function daysLead(who: Subject, series: readonly Loss[], now: number): string {
-  const here = lossAt(series, now), why = "When the wind from the Sun picks up, it shakes the magnetic field of the Earth. That heats the upper air within hours, and drag stays high for a day or two.";
+  const here = lossAt(series, now), why = "Drag goes up within hours of a storm and stays high for a day or two.";
   if (!here) return why;
   const extra = extraOf(here);
   return `${why} Right now drag takes **${metres(here.loss)} a day** from ${whole(who)}, ${extra < 0.075 ? "with next to nothing due to storms" : `about **${roughly(extra)} more** than without storms`}. In the next three days it will take about **${metres(lostBetween(series, now, now + 3))}**.`;

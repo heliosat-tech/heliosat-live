@@ -11,6 +11,8 @@ export type SolarOutlook = {
   forecast: { issued: string; start: string; f107: number[]; ap: number[] } | null;
   /** NOAA SWPC solar-cycle prediction: smoothed monthly F10.7. */
   prediction: { start: string; f107: number[] } | null;
+  /** Days of the last year that reached a strong storm, with their highest Kp in thirds, from GFZ Potsdam. */
+  storms?: { days: [iso: string, thirds: number][] } | null;
   warnings: string[];
 };
 
@@ -35,6 +37,19 @@ export function parseObserved(apPayload: unknown, fluxPayload: unknown): NonNull
   const first = Math.min(...days), last = Math.max(...days);
   const row = (source: Map<number, number>) => Array.from({ length: last - first + 1 }, (_, k) => source.get(first + k) ?? null);
   return { start: isoDay(first * DAY_MS), f107: row(flux), ap: row(ap) };
+}
+
+/** GFZ JSON service, `Kp` every three hours. A strong storm (G3) begins at 7-, which it writes as 6.667. */
+export function parseStorms(payload: unknown): NonNullable<SolarOutlook["storms"]> {
+  const data = payload as Record<string, unknown> | null, values = data?.Kp, times = data?.datetime;
+  if (!Array.isArray(values) || !Array.isArray(times) || values.length !== times.length) throw new Error("Unexpected GFZ Kp response");
+  const most = new Map<number, number>();
+  values.forEach((value, k) => {
+    const day = Math.floor(Date.parse(String(times[k])) / DAY_MS);
+    if (Number.isFinite(day) && inside(value, 0, 9)) most.set(day, Math.max(most.get(day) ?? 0, Math.round(value * 3)));
+  });
+  if (most.size < 30) throw new Error("Too few GFZ observations");
+  return { days: [...most].filter(([, thirds]) => thirds >= 20).sort(([a], [b]) => a - b).map(([day, thirds]) => [isoDay(day * DAY_MS), thirds]) };
 }
 
 export function parseForecast(payload: unknown): NonNullable<SolarOutlook["forecast"]> {

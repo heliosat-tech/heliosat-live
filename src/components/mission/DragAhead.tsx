@@ -17,7 +17,7 @@ import type { KpPoint } from "@/services/noaaStormScalesService";
 import { Tracks } from "./Tracks";
 
 const HEIGHTS = [400, 500, 600, 800], USUAL_KM = 500, DAY_MS = 86_400_000;
-type Weather = { feed: SpaceWeatherFeed | null | undefined; kp: KpPoint[]; now: number };
+type Weather = { feed: SpaceWeatherFeed | null | undefined; kp: KpPoint[]; /** Of the storm that there is now. */ level: number | null; now: number };
 type Props = Weather & { drag: Drag | null; failed: boolean; fleet: FleetItem[]; selected: number | null };
 /** From the Sun to drag, over the days of a storm, the weeks of a solar rotation and the years of a cycle. */
 export function DragAhead({ drag, failed, fleet, selected, ...weather }: Props) {
@@ -41,12 +41,12 @@ type ChartProps = Weather & {
   drag: Drag; range: Range; /** The satellite that one asked for, if any. */ name: string | null; summary: SatelliteSummary | null; /** Its orbits could not be read. */ unread: boolean;
   /** Altitude of the typical satellite, which also stands in for one that we cannot work out. */ usualKm: number;
 };
-function Chart({ drag, range, name, summary, unread, usualKm, feed, kp, now }: ChartProps) {
+function Chart({ drag, range, name, summary, unread, usualKm, feed, kp, level, now }: ChartProps) {
   const narrow = useMedia("(max-width: 640px)"), own = useMemo(() => summary && flyerOf(summary), [summary]);
   const figure = useMemo(() => {
     const flyer = own ?? typicalFlyer(usualKm, drag.typical);
-    return figureOf(range, { model: drag, flyer, who: { name: own ? name! : "a typical satellite", altitude: height(flyer.altitudeKm), typical: !own }, feed, kp, now: now / DAY_MS, narrow });
-  }, [drag, range, name, own, usualKm, feed, kp, now, narrow]);
+    return figureOf(range, { model: drag, flyer, who: { name: own ? name! : "a typical satellite", altitude: height(flyer.altitudeKm), typical: !own }, feed, kp, level, now: now / DAY_MS, narrow });
+  }, [drag, range, name, own, usualKm, feed, kp, level, now, narrow]);
   const missing = repeated(range, drag.sun.official, kp.length > 0);
   return <>
     <p className="mc-lead"><Rich>{figure.lead}</Rich></p>

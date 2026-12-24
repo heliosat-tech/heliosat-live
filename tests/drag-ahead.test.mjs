@@ -140,6 +140,8 @@ test("over days, the wind, the magnetic field and drag share the same dates", ()
   assert.equal(wind.read(moment).value, "410", "the present is the latest measurement"); assert.equal(wind.read(moment - 1.2 / 24), null, "and a past hour without any says so");
   // Up to NOAA's last block there is a bar every three hours. After that, one for each day.
   assert.equal(kp.bars.length, 56 + 2); assert.equal(kp.bars.filter(bar => bar.ahead).length, 56 - 37 + 2); near(kp.bars.at(-2).value, 1.0, 0.4); near(kp.bars.at(-1).value, kpOf(48), 1e-9); assert.deepEqual(kp.read(moment - 0.1), { value: "Kp 6.0", unit: "", note: "Moderate storm" });
+  // The reading of now goes by the storm that there is, and not by the one that this block should have.
+  assert.deepEqual([0, 2, null].map(level => row(figureOf("days", input({ level, kp: during(6, 36, 1) })), "kp").read(moment).note), ["Close to a storm", "Moderate storm", "Moderate storm"]);
   const now = drag.read(moment); assert.equal(now.unit, "m a day"); assert.match(now.note, /^\d+% more due to storms$/); assert.equal(drag.lines.find(line => line.kind === "seen").points.at(-1)[0], moment); assert.equal(drag.lines.find(line => line.kind === "next").points[0][0], moment);
   assert.deepEqual(drag.read(today - 3), { ...drag.read(today - 3), note: "Storms add nothing" });
 });

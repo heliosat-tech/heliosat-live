@@ -50,7 +50,11 @@
 .mc button:disabled { cursor: default; opacity: .6; }
 .mc :is(a, button, summary, select, input):focus-visible, .mc-modal :focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
 .mc a, .mc button { transition: background .15s, color .15s, border-color .15s; }
-.mc main, .mc-bar { width: min(92%, 1380px); margin-inline: auto; }
+/* Figures as wide as each other, except in titles and sentences, where a hyphen would get as wide as a figure too. */
+.mc :is(h1, h2, h3, p) { font-variant-numeric: normal; }
+.mc main, .mc-bar { width: 92%; max-width: 1820px; margin-inline: auto; }
+/* The bar keeps its place in every view, and it is as wide as the widest one, which has a list next to its chart. */
+.mc main:not(.is-wide) { max-width: 1380px; }
 .mc main { display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; padding: 30px 0 64px; outline: 0; }
 .spinning { animation: spin 1.4s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
@@ -85,6 +89,8 @@
 .mc-account { display: flex; align-items: center; gap: 10px; padding-left: 12px; margin-left: 6px; border-left: 1px solid var(--border); }
 .mc-account > button { height: 36px; padding: 7px 14px; border-radius: 7px; border-color: var(--input); background: transparent; font-size: 13px; }
 .mc-account > button svg { display: none; }
+.mc-account button[data-saving=failed] { box-shadow: 0 0 0 2px #e0b566; }
+.mc-notice { position: fixed; left: 50%; bottom: 22px; z-index: 200; transform: translateX(-50%); width: max-content; max-width: min(520px, calc(100vw - 32px)); padding: 11px 16px; border: 1px solid #3a444f; border-radius: 9px; background: #161b21; box-shadow: 0 14px 34px #0008; font-size: 13.5px; line-height: 1.5; color: #e8edf2; }
 .mc-admin { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--muted-foreground); }
 
 /* ---------- Common pieces ---------- */
@@ -130,7 +136,7 @@ main > .mc-lead { margin: 2px 2px -2px; font-size: 16px; }
 .mc-following svg { color: #67c99f; }
 .mc-loading { display: flex; align-items: center; justify-content: center; gap: 10px; min-height: 200px; padding: 20px; text-align: center; color: var(--muted-foreground); }
 .mc-loading svg { flex: none; }
-@media (max-width: 560px) { .mc-wind .df-switch.is-small { display: grid; grid-auto-columns: auto; } .mc-wind .df-switch.is-small button { padding-inline: 2px; white-space: nowrap; } }
+@media (max-width: 560px) { .mc-path .df-switch.is-small { display: grid; grid-auto-columns: auto; width: 100%; } .mc-path .df-switch.is-small button { padding-inline: 2px; white-space: nowrap; } }
 .mc-trouble { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; padding-block: 18px; }
 .mc-trouble p { max-width: 62ch; color: #c6ced7; }
 .mc-panel.mc-trouble { padding: 24px; }
@@ -207,6 +213,7 @@ main > .mc-lead { margin: 2px 2px -2px; font-size: 16px; }
 .mc-undo { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 10px 14px; border-radius: 8px; background: var(--accent); font-size: 13.5px; }
 .mc-fleet-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; align-items: start; }
 .mc-panel.mc-fleet-list { padding: 6px 0; overflow: hidden; }
+.mc-panel .mc-fleet-kept { max-width: none; padding: 11px 24px 9px; border-top: 1px solid var(--border); }
 .mc-fleet { width: 100%; border-collapse: collapse; }
 .mc-fleet :is(th, td) { padding: 12px 11px; text-align: left; vertical-align: middle; font-weight: 400; }
 .mc-fleet :is(th, td):first-child { padding-left: 24px; }
@@ -281,6 +288,70 @@ main > .mc-lead { margin: 2px 2px -2px; font-size: 16px; }
 .mc-density details { flex-basis: 100%; }
 .mc-density details p { margin-top: 6px; max-width: 100ch; }
 
+/* ---------- Orbit history ---------- */
+.mc-record { display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; }
+.mc-record .df-switch button { white-space: nowrap; }
+.mc .df-card > .df-lead:last-child { margin-bottom: 0; }
+.mc-record-when { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 14px; margin: 14px 0 12px; font-size: 13px; color: var(--muted-foreground); }
+.mc-record-when b { font-size: 14px; font-weight: 580; color: var(--foreground); }
+.mc-record-when .df-link svg { align-self: center; }
+.mc-record-key { position: absolute; left: 0; display: flex; flex-wrap: wrap; column-gap: 15px; font-size: 12px; line-height: 18px; color: var(--muted-foreground); pointer-events: none; }
+.mc-record-key b { font-weight: 400; color: #c6ced7; }
+.mc-record-key span { display: inline-flex; align-items: center; gap: 4px; }
+.mc-record-key svg { flex: none; }
+.mc-record-key path, .mc-record-marks path { fill: none; stroke: var(--df-other); stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.mc-record-marks path[data-lane=tilted] { fill: var(--card); }
+.mc-record-marks rect { fill: var(--df-other); }
+.mc-record-marks rect[data-lane=decay], .mc-record-key [data-lane=decay] path { fill: #6d8299; stroke: none; }
+.mc-record-marks path.is-on { stroke: var(--sun); stroke-width: 2; }
+.mc-record-marks rect.is-on { fill: var(--sun); }
+.mc-record-chart { position: relative; margin-top: 4px; border-radius: 6px; touch-action: pan-y; user-select: none; -webkit-user-select: none; cursor: crosshair; }
+.mc-record-chart:focus-visible { outline: 2px solid var(--ring); outline-offset: 6px; }
+.mc-record-chart svg { display: block; overflow: visible; }
+.mc-record-chart text { font-size: 11px; fill: var(--muted-foreground); }
+.mc-record-chart .is-label { font-size: 12px; fill: #c6ced7; }
+.mc-record-chart .is-label .is-more { fill: var(--muted-foreground); }
+.mc-record-chart :is(.is-note, .mc-record-shown text) { stroke: var(--card); stroke-width: 5; stroke-linejoin: round; paint-order: stroke; }
+.mc-record-chart .is-grid { stroke: var(--border); }
+.mc-record-chart .is-base { stroke: var(--input); }
+.mc-record-chart .is-altitude { fill: none; stroke: var(--df-ink); stroke-width: 1.5; stroke-linejoin: round; }
+.mc-record-chart .is-flux { fill: none; stroke: var(--df-input); stroke-width: 1.75; stroke-linejoin: round; }
+.mc-record-chart .is-end, .is-reading circle { fill: var(--df-ink); stroke: var(--card); stroke-width: 1.5; }
+.is-reading circle[data-kind=flux] { fill: var(--df-input); }
+.is-reading line { stroke: var(--muted-foreground); stroke-dasharray: 3 3; }
+.mc-record-chart rect[data-level] { fill: var(--level); }
+.mc-record-chart rect[data-level].is-on { filter: brightness(1.35); }
+.mc-record-chart .is-brush { fill: var(--sun); fill-opacity: .14; stroke: var(--sun); stroke-opacity: .7; }
+.mc-record-shown line { stroke: var(--sun); stroke-width: 1.5; }
+.mc-record-shown rect { fill: var(--sun); fill-opacity: .18; }
+.mc-record-shown text { font-size: 12.5px !important; font-weight: 580; fill: var(--foreground) !important; }
+.mc-record-shown .is-more { font-size: 11.5px !important; font-weight: 400; fill: #c6ced7 !important; }
+.mc-record-chart > .chart-tooltip { position: absolute; z-index: 10; width: max-content; max-width: 268px; transform: translateX(14px); pointer-events: none; }
+.mc-record-chart > .chart-tooltip.is-left { transform: translateX(calc(-100% - 14px)); }
+.mc-record-chart > .chart-tooltip p { margin-top: 4px; padding-top: 4px; border-top: 1px solid var(--input); }
+.mc-record-chart > .chart-tooltip small { display: block; font-size: 12px; color: #aeb8c3; }
+/* Under the chart and as wide as it. */
+.mc-record-strip { position: relative; height: 34px; margin: 10px 12px 0 46px; border: 1px solid var(--border); border-radius: 6px; background: var(--muted); touch-action: none; cursor: grab; user-select: none; -webkit-user-select: none; }
+.mc-record-strip[data-whole] { cursor: crosshair; }
+.mc-record-strip:active { cursor: grabbing; }
+.mc-record-strip svg { display: block; width: 100%; height: 100%; }
+.mc-record-strip path { fill: none; stroke: #8a95a1; stroke-width: 1.25; vector-effect: non-scaling-stroke; }
+.mc-record-strip :is(i, div) { position: absolute; inset-block: 0; }
+.mc-record-strip i { background: #0c0f13b8; border-radius: 5px; }
+.mc-record-strip div { border: 1px solid #7a8591; border-radius: 5px; background: #ffffff0a; }
+.mc-record-strip span { position: absolute; top: 50%; width: 26px; height: 40px; border-radius: 5px; transform: translate(-50%, -50%); cursor: ew-resize; }
+.mc-record-strip span::before { content: ""; position: absolute; left: 50%; top: 50%; width: 9px; height: 22px; border-radius: 4px; transform: translate(-50%, -50%); background: linear-gradient(90deg, transparent 4px, #2a313a 4px 5px, transparent 5px) 0 6px / 100% 10px no-repeat, #cbd3db; box-shadow: 0 0 0 2px var(--card); }
+.mc-record-strip span:hover::before { background-color: #fff; }
+.mc-record-strip span:focus-visible { outline: 2px solid var(--ring); }
+.mc-events.is-picker li { display: block; padding: 0; }
+.mc-events.is-picker li > button:first-child { display: flex; align-items: center; gap: 11px; width: 100%; padding: 9px 8px; border-radius: 6px; text-align: left; }
+.mc-events.is-picker li > button:first-child:hover { background: #1a2028; }
+.mc-events.is-picker li.is-on { border-radius: 6px; background: #1a2028; box-shadow: inset 3px 0 var(--sun); }
+.mc-events.is-picker li.is-on svg { color: var(--sun); }
+.mc-events.is-picker li > .df-link { margin: -4px 0 9px 35px; font-size: 13px; }
+.mc-record-scroll { margin-inline: -8px; }
+.mc-record-list > .mc-row { min-height: 36px; }
+
 /* ---------- Space weather ---------- */
 .mc-sky { position: relative; isolation: isolate; overflow: hidden; display: flex; align-items: center; min-height: 540px; padding: 32px 34px; background: radial-gradient(ellipse at 82% 47%, #2a1a0c, transparent 58%), #0a0c10; }
 .mc-sky-info { width: 55%; }
@@ -309,6 +380,85 @@ main > .mc-lead { margin: 2px 2px -2px; font-size: 16px; }
 .mc-notify > svg { flex: none; margin-top: 2px; color: var(--muted-foreground); }
 .mc-notify > .mc-button { flex: none; }
 .mc-notify > svg + .mc-hint { flex: 1; }
+/* The way of a storm, from the Sun to a satellite. The widths of the close look are also in StormPath.tsx. */
+.mc-path .mc-lead { margin-block: 10px 0; }
+.mc-path-scene { container-type: inline-size; position: relative; margin-top: 18px; --line: var(--level); --deep: #080a0d; }
+.mc-path-scene[data-level="0"] { --line: #7d9dbd; }
+.mc-path[data-away] * { animation-play-state: paused !important; }
+.mc-path-space, .mc-path-air { position: relative; overflow: hidden; border-radius: 10px; background: var(--deep); }
+.mc-path-space { height: 220px; }
+.mc-path-air { height: 200px; margin-top: 10px; border: 1px solid var(--border); }
+.mc-path-scene svg { position: relative; display: block; }
+.mc-path-scene svg path { fill: none; stroke-linecap: round; stroke-linejoin: round; }
+.mc-path-space > i { position: absolute; left: 0; top: 50%; width: 0; height: 0; }
+.mc-path-space > i::before { content: ""; position: absolute; width: var(--disc); height: var(--disc); border-radius: 50%; transform: translate(-50%, -50%); background: radial-gradient(circle, #c9772b, #7a3f12 75%, #4a250a); box-shadow: 0 0 50px #ff9a3c40; }
+/* In the picture of the mission the Sun takes up three quarters of the width. */
+.mc-path-space > i[data-by=GOES] img { width: calc(var(--disc) * 1.52); }
+.mc-path-space img { position: absolute; width: calc(var(--disc) * 1.3); max-width: none; height: auto; transform: translate(-50%, -50%); -webkit-mask: radial-gradient(circle closest-side, #000 76%, transparent 94%); mask: radial-gradient(circle closest-side, #000 76%, transparent 94%); }
+.mc-path-wind path { stroke: var(--sun); stroke-width: 1.7; opacity: calc(.8 - .36 * var(--calm)); animation: mc-flow var(--flow) linear infinite; }
+.mc-path-check line { stroke: #ffffff33; stroke-dasharray: 2 5; }
+.mc-path-field path { stroke: var(--df-other); stroke-width: 2.6; animation: mc-ride var(--step) linear infinite; }
+.mc-path-field[data-way=south] path { stroke: #ff8a5c; }
+.mc-path-field path.is-first { animation: mc-ride var(--step) linear infinite, mc-appear var(--step) linear infinite; }
+.mc-path-field path.is-last { animation: mc-ride var(--step) linear infinite, mc-appear var(--step) linear infinite reverse; }
+.mc-path-shield { animation: mc-shake var(--shake) ease-in-out infinite; }
+.mc-path-scene .is-shield { stop-color: var(--line); }
+.mc-path-shield .is-line { stroke: var(--line); stroke-width: 1.3; opacity: .62; }
+.mc-path-shield .is-head { stroke: var(--line); stroke-width: 1.8; }
+.mc-path-shield .is-edge { stroke: var(--line); stroke-width: 2.4; }
+.mc-path-in path { stroke: #ffc98f; stroke-width: 2.2; animation: mc-flow var(--flow) linear infinite; }
+.mc-path-in circle { animation: mc-glow 2.6s ease-in-out infinite alternate; }
+.mc-path-scene .mc-path-craft path { fill: #22334a; stroke: #b9c7d6; stroke-width: 1; }
+.mc-path-craft rect { fill: #e6ecf2; }
+.mc-path-note { font-size: 12px; fill: #c6ced7; stroke: var(--deep); stroke-width: 4; stroke-linejoin: round; paint-order: stroke; }
+.mc-path-back { fill: var(--deep); opacity: .86; }
+.mc-path-note.is-loss { font-size: 13.5px; font-weight: 580; fill: var(--foreground); }
+.mc-path-badge circle { fill: #1b2129; stroke: #56616e; }
+.mc-path-badge text { font-size: 11.5px; font-weight: 600; text-anchor: middle; fill: var(--foreground); }
+.mc-path-zoom :is(circle, path) { fill: none; stroke: #ffffff4d; }
+.mc-path-dots { animation: mc-turn 16s linear infinite; }
+.mc-path-scene .mc-path-dots path { stroke: #9cc4ee; stroke-width: 2.6; opacity: .75; }
+.mc-path-scene .mc-path-dots path.is-added { stroke: #ff9a52; opacity: 1; }
+.mc-path-air .is-warm { transition: opacity .8s; }
+.mc-path-air .is-orbit { stroke: #ffffff47; stroke-dasharray: 3 6; }
+.mc-path-key text { font-size: 11.5px; fill: #c6ced7; }
+.mc-path-key circle { fill: #9cc4ee; }
+.mc-path-key circle.is-added { fill: #ff9a52; }
+.mc-path ol { display: grid; column-gap: 24px; margin: 16px 0 -18px; padding: 0; list-style: none; counter-reset: step; }
+/* The titles, the readings and the texts of the steps in a row start at the same height. */
+.mc-path li { display: grid; grid-row: span 3; grid-template-rows: subgrid; padding-bottom: 18px; counter-increment: step; }
+.mc-path li h3 { display: flex; align-items: center; gap: 8px; font-size: 13.5px; font-weight: 400; color: var(--muted-foreground); }
+.mc-path li h3::before { content: counter(step); }
+.mc-path li h3::before, .mc-step-axis i { flex: none; width: 21px; border: 1px solid #56616e; border-radius: 50%; background: #1b2129; font-size: 11.5px; font-weight: 600; font-style: normal; line-height: 19px; text-align: center; color: var(--foreground); }
+.mc-step-axis { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-height: 24px; }
+.mc-step-axis span { margin-left: auto; }
+.mc-step-axis em { font-size: 14px; font-style: normal; font-weight: 700; color: var(--df-other); }
+.mc-step-axis em[data-way=south] { margin-left: 10px; color: #ff8a5c; }
+.mc-path-value { min-height: 30px; margin-top: 4px; color: #c6ced7; }
+.mc-path-value b { margin-right: 4px; font-size: 20px; font-weight: 580; letter-spacing: -.025em; color: var(--foreground); }
+.mc-path li > p:last-child { margin-top: 3px; font-size: 13.5px; color: #c6ced7; }
+@container (min-width: 560px) { .mc-path ol { grid-template-columns: 1fr 1fr; } }
+@container (min-width: 620px) { .mc-path-space { height: 320px; } }
+@container (min-width: 900px) {
+  .mc-path-air { position: absolute; top: 12px; right: 12px; width: 300px; height: 296px; margin: 0; box-shadow: 0 0 0 5px #080a0d99; }
+  .mc-path ol { grid-template-columns: repeat(3, minmax(0, 1fr)) 312px; }
+}
+@keyframes mc-flow { to { stroke-dashoffset: calc(var(--period) * -1px); } }
+@keyframes mc-ride { to { transform: translateX(var(--ride)); } }
+@keyframes mc-appear { from { opacity: 0; } }
+@keyframes mc-turn { to { transform: rotate(var(--turn)); } }
+@keyframes mc-glow { from { opacity: .55; } }
+@keyframes mc-shake { 30% { transform: scale(calc(1 - 1.6 * var(--much)), calc(1 + var(--much))); } 65% { transform: scale(calc(1 + var(--much)), calc(1 - var(--much))); } }
+/* What a panel keeps for whoever wants to see more. */
+.mc-more { margin-top: 20px; border-top: 1px solid var(--border); }
+.mc-more > summary { position: relative; padding: 14px 26px 0 0; list-style: none; font-size: 14px; font-weight: 520; }
+.mc-more > summary::-webkit-details-marker { display: none; }
+.mc-more > summary::after { content: ""; position: absolute; right: 5px; top: 20px; width: 7px; height: 7px; border: solid var(--muted-foreground); border-width: 0 1.5px 1.5px 0; transform: rotate(45deg) translate(-2px, -2px); }
+.mc-more[open] > summary::after { transform: rotate(225deg) translate(-3px, -3px); }
+.mc-more > summary:hover { color: var(--sun); }
+.mc-more .mc-row { margin-top: 10px; }
+.mc-more .mc-row .mc-lead { margin: 0; }
+.mc-more .mc-pair { margin-top: 14px; }
 /* Several readings one above the other, on the same dates. */
 .mc-ahead .mc-lead { margin-block: 10px 0; }
 .mc-stand-in { margin-top: 12px; padding: 9px 13px; border-radius: 8px; background: var(--accent); font-size: 13.5px; }
@@ -382,17 +532,6 @@ main > .mc-lead { margin: 2px 2px -2px; font-size: 16px; }
 .mc .chart-tooltip { min-width: 130px; padding: 9px 12px; background: #1b2129; border: 1px solid var(--input); border-radius: 7px; box-shadow: 0 8px 20px #0006; font-size: 12.5px; line-height: 1.5; }
 .mc .chart-tooltip strong { display: block; font-weight: 600; white-space: nowrap; }
 .mc .chart-tooltip div { display: flex; justify-content: space-between; gap: 16px; color: #ccd4dc; }
-.mc-lane > .chart-tooltip { position: absolute; z-index: 10; pointer-events: none; transform: translateX(-12px); white-space: nowrap; }
-.mc-lane > .chart-tooltip.is-left { transform: translateX(calc(-100% + 12px)); }
-.mc-lane > .chart-tooltip span { display: block; color: #ccd4dc; }
-/* As wide as the chart above it, whose axis takes 46 px. */
-.mc-lane { position: relative; height: 15px; margin: 1px 12px 9px 46px; background: linear-gradient(var(--border), var(--border)) 0 50% / 100% 1px no-repeat; }
-.mc-lane svg { display: block; width: 100%; height: 100%; }
-.mc-lane line { stroke: var(--df-other); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
-.mc-lane rect { fill: var(--df-other); }
-.mc-lane line.is-on { stroke: var(--sun); stroke-width: 3; }
-.mc-lane rect.is-on { fill: var(--sun); }
-.mc-lane > .chart-tooltip { bottom: calc(100% + 3px); }
 
 /* ---------- Drag forecast in this page ---------- */
 .mc :is(.df-card, .df-tile) { border-radius: 11px; }
@@ -416,6 +555,15 @@ main > .mc-lead { margin: 2px 2px -2px; font-size: 16px; }
 /* ---------- Smaller windows ---------- */
 @media (min-width: 1200px) {
   .mc-fleet-grid { grid-template-columns: minmax(0, 1.8fr) minmax(360px, 1fr); grid-template-rows: auto 1fr; }
+  /* The list is as tall as the chart next to it, whatever it holds, and scrolls on its own. */
+  .mc-record.has-list { grid-template-columns: minmax(0, 1fr) 380px; }
+  .mc-record-list { display: flex; flex-direction: column; height: 0; min-height: 100%; }
+  .mc-record-list > * { flex: none; }
+  .mc-record-scroll { flex: 1 1 0; min-height: 0; overflow-y: auto; margin-right: -14px; padding-right: 6px; scrollbar-width: thin; scrollbar-color: var(--input) transparent; }
+  /* Its charts end where the one above does. */
+  .mc .df-beside { display: grid; gap: 0 68px; grid-template-columns: minmax(0, 1fr) 330px; }
+  .mc main.is-wide .df-card { padding-inline: 24px; }
+  .mc .df-beside > div:last-child { padding-top: 24px; }
   .mc-fleet-detail { grid-column: 2; grid-row: 1 / span 2; position: sticky; top: 14px; max-height: calc(100vh - 28px); overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--input) transparent; }
 }
 @media (min-width: 1200px) and (max-width: 1370px) { .mc-fleet :is(th, td) { padding-inline: 9px; } .mc-spark { display: none; } }

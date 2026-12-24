@@ -1,13 +1,10 @@
 "use client";
 
-import { useMemo, useState, type PointerEvent, type ReactElement, type ReactNode } from "react";
+import { useMemo, type ReactElement, type ReactNode } from "react";
 import { Area, ComposedChart, Line, ReferenceArea, ReferenceDot, ReferenceLine, Tooltip, XAxis, YAxis } from "recharts";
 import { axis, cursor, dateAxis, DAY_MS, grid, margin, Plot, scale, text, Tip } from "@/components/chart-kit";
-import { altitudeFromRevolutions } from "@/lib/drag-model";
 import { fullDay, height, metres, tidy } from "@/lib/drag-words";
-import type { EventKind, HistoryPayload } from "@/lib/orbit-history";
 import type { SatelliteSummary } from "@/lib/satellite-summary";
-import { eventWords } from "@/lib/satellite-words";
 import { clockOf, type WindPoint, type WindRow } from "@/lib/space-weather-words";
 
 /* ---------- One satellite ---------- */
@@ -34,71 +31,17 @@ export function LossChart({ days, reentry, size = 210 }: { days: [day: number, d
     </ComposedChart></Plot></>;
 }
 
-type TrackRow = { day: number; km: number | null };
-function AltitudePlot({ data, size, label, digits }: { data: TrackRow[]; size: number; label: string; digits: number }) {
-  const heights = data.flatMap(row => row.km ?? []), low = Math.min(...heights), high = Math.max(...heights), middle = (low + high) / 2, half = Math.max(2.5, (high - low) / 2), last = data[data.length - 1];
-  return <Plot size={size} label={label}><ComposedChart data={data} margin={margin}>{grid}{dateAxis(data[0].day, last.day)}
-    <YAxis {...axis} {...scale(middle - half, middle + half, 4)} width={46} tickFormatter={value => tidy(value, 5)}/>
-    <Tooltip cursor={cursor} content={<Tip<TrackRow> title={row => fullDay(row.day)} rows={row => row.km === null ? [] : [{ label: "Mean altitude", value: `${row.km.toFixed(digits)} km` }]}/>}/>
-    <Line dataKey="km" stroke="var(--df-ink)" strokeWidth={1.75} dot={false} activeDot={{ r: 3.5, fill: "var(--df-ink)", stroke: "var(--card)", strokeWidth: 1.5 }} isAnimationActive={false}/>
-    {last.km !== null && <ReferenceDot x={last.day} y={last.km} r={3.5} fill="var(--df-ink)" stroke="var(--card)" strokeWidth={1.5}/>}
-  </ComposedChart></Plot>;
-}
 /** Two years of altitude, out of the summary. */
 export function TrackChart({ track, size = 170 }: { track: SatelliteSummary["track"]; size?: number }) {
   if (track.length < 3) return null;
+  const data = track.map(([day, km]) => ({ day, km })), heights = track.map(([, km]) => km), low = Math.min(...heights), high = Math.max(...heights), middle = (low + high) / 2, half = Math.max(2.5, (high - low) / 2), last = data[data.length - 1];
   return <><p className="df-axis">Mean altitude (km)</p>
-    <AltitudePlot size={size} digits={1} data={track.map(([day, km]) => ({ day, km }))} label={`Mean altitude since ${fullDay(track[0][0])}, now ${height(track[track.length - 1][1])}`}/></>;
-}
-
-/* ---------- The whole record, with its manoeuvres ---------- */
-
-export type RecordEvent = { kind: EventKind; start: number; end: number; da: number | null; di: number | null };
-/** Manoeuvres and other events of a record, in days and without the odd single sets. */
-export const eventsOf = (history: HistoryPayload): RecordEvent[] => history.events.filter(event => event.kind !== "outlier" && !event.unsure)
-  .map(({ kind, start, end, da, di }) => ({ kind, start: Math.floor(start / DAY_MS), end: Math.floor(end / DAY_MS), da: da ?? null, di: di ?? null }));
-
-export const LANES = [
-  { id: "raised", label: "Raised", kinds: ["raise", "raising"] }, { id: "lowered", label: "Lowered", kinds: ["lower", "descent"] }, { id: "pair", label: "Moved and came back", kinds: ["pair"] },
-  { id: "tilted", label: "Tilted", kinds: ["plane"] }, { id: "decay", label: "Fell faster than usual", kinds: ["decay"] },
-] as const satisfies readonly { id: string; label: string; kinds: readonly EventKind[] }[];
-export const laneOf = (kind: EventKind) => LANES.find(lane => (lane.kinds as readonly EventKind[]).includes(kind));
-const times = (n: number) => n === 1 ? "once" : n === 2 ? "twice" : `${n} times`;
-
-function Lane({ label, events, from, to }: { label: string; events: RecordEvent[]; from: number; to: number }) {
-  const [near, setNear] = useState<RecordEvent | null>(null), place = (day: number) => 1000 * (day - from) / (to - from);
-  const follow = (event: PointerEvent<HTMLDivElement>) => {
-    const box = event.currentTarget.getBoundingClientRect(), x = 1000 * (event.clientX - box.left) / box.width, reach = 12_000 / box.width;
-    const away = (item: RecordEvent) => Math.max(place(item.start) - x, x - place(item.end), 0), closest = events.reduce((best, item) => away(item) < away(best) ? item : best, events[0]);
-    setNear(away(closest) <= reach ? closest : null);
-  };
-  const words = near && eventWords(near);
-  return <><p className="df-axis">{label} {times(events.length)}</p>
-    <div className="mc-lane" onPointerMove={follow} onPointerLeave={() => setNear(null)}>
-      <svg viewBox="0 0 1000 12" preserveAspectRatio="none" aria-hidden="true">{events.map((event, k) => {
-        const a = Math.max(0, place(event.start)), b = Math.min(1000, place(event.end)), on = event === near;
-        return event.end - event.start > 3 ? <rect key={k} x={a} y={2} width={Math.max(1.5, b - a)} height={8} className={on ? "is-on" : ""}/> : <line key={k} x1={(a + b) / 2} x2={(a + b) / 2} y1={1} y2={11} className={on ? "is-on" : ""}/>;
-      })}</svg>
-      {near && words && <div className={`chart-tooltip ${place(near.start) > 600 ? "is-left" : ""}`} style={{ left: `${Math.max(0, Math.min(1000, place((near.start + near.end) / 2))) / 10}%` }}><strong>{words.title}</strong><span>{words.when}</span></div>}
-    </div></>;
-}
-/** Every public orbit of the last `days`, and under it each manoeuvre on its date. */
-export function RecordChart({ history, events, days }: { history: HistoryPayload; events: RecordEvent[]; days: number }) {
-  const { t, n } = history.sets, to = t[t.length - 1] / DAY_MS, from = Math.max(t[0] / DAY_MS, to - days);
-  const data = useMemo(() => {
-    const inside = t.flatMap((time, k) => time / DAY_MS >= from ? [k] : []), step = Math.max(1, Math.floor(inside.length / 1500));
-    return inside.flatMap((k, position): TrackRow[] => {
-      if (position % step && position !== inside.length - 1) return [];
-      // The same mean altitude as in the rest of the page.
-      const row = { day: t[k] / DAY_MS, km: altitudeFromRevolutions(n[k]) };
-      // A line across a gap would claim that we know what happened in between.
-      return position && t[k] - t[k - 1] > 6 * DAY_MS ? [{ day: t[k - 1] / DAY_MS + 0.01, km: null }, row] : [row];
-    });
-  }, [t, n, from]);
-  const seen = events.filter(event => event.end >= from);
-  return <><p className="df-axis">Mean altitude (km)</p>
-    {data.length > 1 ? <AltitudePlot data={data} size={250} digits={2} label={`Mean altitude from ${fullDay(from)} to ${fullDay(to)}`}/> : <p className="df-hint">There is a single public orbit so far, at {height(altitudeFromRevolutions(n[n.length - 1]))}.</p>}
-    {LANES.map(({ id, label, kinds }) => { const list = seen.filter(event => (kinds as readonly EventKind[]).includes(event.kind)); return list.length > 0 && <Lane key={id} label={label} events={list} from={from} to={to}/>; })}</>;
+    <Plot size={size} label={`Mean altitude since ${fullDay(data[0].day)}, now ${height(last.km)}`}><ComposedChart data={data} margin={margin}>{grid}{dateAxis(data[0].day, last.day)}
+      <YAxis {...axis} {...scale(middle - half, middle + half, 4)} width={46} tickFormatter={value => tidy(value, 5)}/>
+      <Tooltip cursor={cursor} content={<Tip<typeof last> title={row => fullDay(row.day)} rows={row => [{ label: "Mean altitude", value: `${row.km.toFixed(1)} km` }]}/>}/>
+      <Line dataKey="km" stroke="var(--df-ink)" strokeWidth={1.75} dot={false} activeDot={{ r: 3.5, fill: "var(--df-ink)", stroke: "var(--card)", strokeWidth: 1.5 }} isAnimationActive={false}/>
+      <ReferenceDot x={last.day} y={last.km} r={3.5} fill="var(--df-ink)" stroke="var(--card)" strokeWidth={1.5}/>
+    </ComposedChart></Plot></>;
 }
 
 /* ---------- Space weather ---------- */
@@ -109,7 +52,7 @@ export function Levels({ level, letter, children }: { level: number | null; lett
 }
 
 const WIND = {
-  bz: { title: "Magnetic field towards the south or the north, Bz (nT)", name: "Bz", unit: "nT", digits: 1 }, speed: { title: "Speed of the wind (km/s)", name: "Speed", unit: "km/s", digits: 0 },
+  speed: { step: 1, title: "Speed of the solar wind (km/s)", name: "Speed", unit: "km/s", digits: 0 }, bz: { step: 2, title: "Its magnetic field, Bz (nT)", name: "Bz", unit: "nT", digits: 1 },
 } as const;
 type WindField = keyof typeof WIND;
 const clockAt = (day: number) => clockOf(Math.round(day * 1440) * 60_000);
@@ -119,13 +62,15 @@ const clockAt = (day: number) => clockOf(Math.round(day * 1440) * 60_000);
 function WindPlot({ field, points, now = Infinity, x, marks, top = margin.top, title, label }: {
   field: WindField; points: WindPoint[]; now?: number; x: ReactElement; marks?: ReactNode; top?: number; title: (day: number) => string; label?: (day: number, name: string) => string;
 }) {
-  const { title: heading, name, unit, digits } = WIND[field], values = points.flatMap(point => point.value ?? []), south = field === "bz";
-  if (values.length < 2) return <><p className="df-axis">{heading}</p><p className="df-hint">There are no readings to show.</p></>;
+  const { step, title: heading, name, unit, digits } = WIND[field], values = points.flatMap(point => point.value ?? []), south = field === "bz";
+  // With the number of its step in the drawing of the way of a storm.
+  const above = <p className="df-axis mc-step-axis"><i>{step}</i>{heading}{south && <span><em data-way="north">↑</em> north, shield closed <em data-way="south">↓</em> south, shield open</span>}</p>;
+  if (values.length < 2) return <>{above}<p className="df-hint">There are no readings to show.</p></>;
   const low = Math.min(...values), high = Math.max(...values), [from, to] = south ? [Math.min(low, -2), Math.max(high, 2)] : [low, high];
   const last = points.findLastIndex(point => point.day <= now), below = (value: number | null) => south && value !== null ? Math.min(0, value) : null;
   const data = points.map((point, k) => { const seen = k <= last ? point.value : null, next = k >= last ? point.value : null; return { ...point, seen, next, seenSouth: below(seen), nextSouth: below(next) }; });
   const parts = [{ key: "seen", color: "var(--df-ink)", shade: .17 }, { key: "next", color: "var(--df-main)", shade: .22 }];
-  return <><p className="df-axis">{heading}</p>
+  return <>{above}
     <Plot size={180} label={`${heading}, between ${low.toFixed(digits)} and ${high.toFixed(digits)}`}><ComposedChart data={data} margin={{ ...margin, top }}>{grid}{x}
       <YAxis {...axis} {...scale(from, to, 4)} width={46}/>{marks}
       {south && <ReferenceLine y={0} stroke="var(--muted-foreground)"/>}

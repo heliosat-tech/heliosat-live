@@ -2,9 +2,6 @@ import { classifyL1SourceStatus, type SourceStatus } from '@/components/layout/s
 import { MissionControl } from '@/components/mission/MissionControl';
 import './mission.css';
 import '@/components/drag-forecast.css';
-import { FleetProvider } from '@/contexts/FleetContext';
-import { SatelliteWatchProvider } from '@/contexts/SatelliteWatchContext';
-import { DashboardSync } from '@/components/DashboardSync';
 import { fetchNoaaAlerts } from '@/services/noaaAlertsService';
 import { buildL1ForecastPanelData } from '@/services/l1ForecastPanelService';
 import { fetchKpForecast, fetchNoaaStormScales } from '@/services/noaaStormScalesService';
@@ -50,12 +47,5 @@ export default async function Home() {
     },
   ];
 
-  return (
-    <FleetProvider>
-      <SatelliteWatchProvider>
-        <DashboardSync />
-        <MissionControl sources={sources} observed={scales.observed} outlook={scales.outlook} kp={kp} l1={l1} alerts={alerts} />
-      </SatelliteWatchProvider>
-    </FleetProvider>
-  );
+  return <MissionControl sources={sources} observed={scales.observed} outlook={scales.outlook} kp={kp} l1={l1} alerts={alerts} />;
 }

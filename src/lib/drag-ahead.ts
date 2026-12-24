@@ -34,6 +34,8 @@ function lossWith({ table, file }: DragModel, flyer: Flyer, day: number, air: Ai
   const fall = (ap: number) => flyer.coefficient * dragPerCoefficient(table, flyer, { ...air, ap }).fall, calm = fall(Math.min(air.ap, file.storm.quiet_ap));
   return { day, loss: calm + realShare(air.ap) * (fall(air.ap) - calm), calm };
 }
+/** What drag would take today with the storms of another day, given by their Ap, or without any. */
+export const lossWithAp = (model: DragModel, flyer: Flyer, ap = model.file.storm.quiet_ap): Loss => lossWith(model, flyer, model.sun.today, { ...model.sun.air(model.sun.today), ap });
 /** The orbit on another day: its plane turns with respect to the Sun. */
 const turnedTo = (flyer: Flyer, days: number): Flyer => flyer.nodeTimeH === null ? flyer : { ...flyer, nodeTimeH: flyer.nodeTimeH + nodeDrift(flyer) * days };
 

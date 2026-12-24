@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { announcements, apWord, bulletinKind, bulletinName, bulletinTiming, dayName, gustAfter, isAhead, kpWord, laterOn, latestBulletins, latestKpOf, levelOf, nextDays, nextHour, onDay, otherEffects, pastReadings, sentence, situation, span, stepOf, stormName, sunWord, windNow, windRows, windWord } from "../src/lib/space-weather-words.ts";
+import { announcements, apWord, bulletinKind, bulletinName, bulletinTiming, dayName, gustAfter, isAhead, kpWord, kpWordNow, laterOn, latestBulletins, latestKpOf, levelOf, nextDays, nextHour, onDay, otherEffects, pastReadings, sentence, situation, span, stepOf, stormName, stormNow, sunWord, windNow, windRows, windWord } from "../src/lib/space-weather-words.ts";
 import { isForecastReady, isNewStorm, waitLabel } from "../src/lib/use-storm-notifications.ts";
 import { humanizeNoaaAlert } from "../src/services/noaaAlertFormatService.ts";
 import { completeKp, parseKpForecast } from "../src/services/noaaStormScalesService.ts";
@@ -19,6 +19,15 @@ test("the present Kp is that of the newest bar that has begun", () => {
   assert.equal(latestKpOf(observed(0, 2), [], NOW), 2); assert.equal(latestKpOf(null, [], NOW), null);
   // NOAA calls "estimated" the hours of today that are still to come.
   assert.equal(isAhead(bar(1, 4, "estimated"), NOW), false); assert.equal(isAhead(bar(-1, 4.67, "estimated"), NOW), true); assert.equal(isAhead(bar(1, 4, "predicted"), NOW), true); assert.equal(isAhead(bar(1, 4), NOW), false);
+});
+
+test("a storm goes on although NOAA's scale starts again from zero every three hours", () => {
+  const now = (level, ...kp) => stormNow(observed(level), kp, NOW), expected = (hoursAgo, kp, reached) => ({ ...bar(hoursAgo, kp, "estimated"), reached });
+  assert.equal(now(0, bar(4, 5.33), expected(1, 4.67, 3)), 1, "the block before was one and this one should be too"); assert.equal(now(0, bar(4, 3), expected(1, 4.67, 4.33)), 0, "it is only expected"); assert.equal(now(0, bar(4, 3), expected(1, 5.67, 4.67)), 1, "it has already reached the first level");
+  assert.equal(now(0, bar(4, 7), expected(1, 5, 2)), 1, "it goes on, but weaker"); assert.equal(now(0, bar(4, 7), expected(1, 3, 2)), 0, "it is over"); assert.equal(now(2, bar(4, 3), expected(1, 3, 2)), 2, "what NOAA says counts"); assert.equal(now(1), 1);
+  assert.equal(now(0, bar(7, 6), bar(4, 6)), 0, "there are no readings of these three hours");
+  assert.match(situation(observed(0), [bar(4, 5.33), expected(1, 4.67, 3)], NOW).title, /^Minor geomagnetic storm/);
+  assert.deepEqual([kpWordNow(4.67, 0), kpWordNow(4.67, 1), kpWordNow(4.67, null), kpWordNow(3, 0)], ["Close to a storm", "Minor storm", "Minor storm", "Unsettled"]);
 });
 
 test("the page says whether there is a storm, and what it means", () => {
@@ -165,6 +174,8 @@ test("the block that NOAA has not worked out yet comes from its estimate minute 
   const full = completeKp(blocks, growing); assert.deepEqual(full.map(point => [(point.ms - at(0)) / HOUR, Math.round(point.kp), point.kind]), [[3, 3, "observed"], [6, 4, "observed"], [9, 5, "estimated"], [12, 4, "estimated"], [15, 3, "estimated"], [18, 2, "predicted"]]);
   // A storm that has already gone beyond the forecast counts, and what has only begun does not lower it.
   assert.equal(completeKp(blocks, minutes(12, 13.33, () => 6.33)).find(point => point.ms === at(12)).kp, 6.33);
+  // The page can tell what it has already reached from what is only expected.
+  assert.equal(Math.round(full.find(point => point.ms === at(12)).reached), 1); assert.deepEqual(full.filter(point => "reached" in point).length, 1);
   // If its readings stop half way, that block stays empty.
   assert.equal(completeKp(blocks, minutes(9, 10.5, () => 7)).some(point => point.ms === at(9)), false);
   for (const nothing of [null, { error: "down" }, [null, { time_tag: "x", estimated_kp: 3 }, { time_tag: "2026-12-16T11:59:00", estimated_kp: 44 }]]) assert.deepEqual(completeKp(blocks, nothing), blocks); assert.deepEqual(completeKp([], growing), []);

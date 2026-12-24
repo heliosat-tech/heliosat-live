@@ -174,6 +174,8 @@ export interface KpPoint {
   ms: number;
   kp: number;
   kind: 'observed' | 'estimated' | 'predicted';
+  /** In the block under way, what has been measured so far. There `kp` is what NOAA expects of the whole block, or this if it is higher. */
+  reached?: number;
 }
 
 export function parseKpForecast(raw: unknown): KpPoint[] {
@@ -212,7 +214,7 @@ export function completeKp(points: readonly KpPoint[], minutes: unknown): KpPoin
     const known = blocks.get(start), ended = ms >= start + KP_BLOCK_MS - 5 * 60_000;
     if (known?.kind === 'observed') continue;
     if (ended) blocks.set(start, { ms: start, kp, kind: 'estimated' });
-    else if (known && kp > known.kp) blocks.set(start, { ...known, kp });
+    else if (known) blocks.set(start, { ...known, kp: Math.max(known.kp, kp), reached: kp });
   }
   return [...blocks.values()].sort((a, b) => a.ms - b.ms);
 }

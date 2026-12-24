@@ -5,7 +5,7 @@ import { daysLead, roughly, weeksLead, yearsLead, type Subject } from "./drag-ah
 import { YEAR_DAYS } from "./drag-forecast";
 import { fullDay, monthYear, tidy } from "./drag-words";
 import type { SpaceWeatherFeed, WindHours } from "./space-weather-feed";
-import { apWord, clockOf, isAhead, kpWord, levelOf, sunWord, windWord } from "./space-weather-words";
+import { apWord, clockOf, isAhead, kpWord, kpWordNow, levelOf, sunWord, windWord } from "./space-weather-words";
 import type { KpPoint } from "@/services/noaaStormScalesService";
 
 const DAY_MS = 86_400_000, HOUR = 1 / 24, BLOCK = 3 / 24;
@@ -28,7 +28,7 @@ export type Figure = {
   /** Vertical lines, and the dates under them or between them. */
   lines: number[]; dates: { at: number; text: string; more?: string }[]; title: (at: number) => string;
 };
-export type FigureInput = { model: DragModel; flyer: Flyer; who: Subject; feed: SpaceWeatherFeed | null | undefined; kp: readonly KpPoint[]; now: number; /** On a phone. */ narrow: boolean };
+export type FigureInput = { model: DragModel; flyer: Flyer; who: Subject; feed: SpaceWeatherFeed | null | undefined; kp: readonly KpPoint[]; /** Of the storm that there is now, on NOAA's scale. */ level: number | null; now: number; /** On a phone. */ narrow: boolean };
 
 const dateOf = (day: number, options: Intl.DateTimeFormatOptions) => new Date(day * DAY_MS).toLocaleDateString("en-GB", { timeZone: "UTC", ...options });
 const range = (from: number, to: number, step = 1) => Array.from({ length: Math.max(0, Math.floor((to - from) / step + 1e-9) + 1) }, (_, k) => from + k * step);
@@ -67,7 +67,7 @@ function windTrack(wind: WindHours | null, expected: WindHours | null, from: num
   };
 }
 
-function byDays({ model, flyer, who, feed, kp, now, narrow }: FigureInput): Figure {
+function byDays({ model, flyer, who, feed, kp, level, now, narrow }: FigureInput): Figure {
   const { sun } = model, from = sun.today - 4, to = sun.today + 5, series = dragByHours(model, flyer, kp, from, to), nowMs = now * DAY_MS;
   const blocks = kp.map(point => ({ from: point.ms / DAY_MS, to: point.ms / DAY_MS + BLOCK, value: point.kp, level: levelOf(point.kp), ahead: isAhead(point, nowMs) })).filter(bar => bar.to > from && bar.from < to);
   // Beyond the three days that NOAA breaks down in hours there is only one figure for each day.
@@ -77,7 +77,7 @@ function byDays({ model, flyer, who, feed, kp, now, narrow }: FigureInput): Figu
   const tracks: Track[] = [
     ...(wind ? [wind] : []),
     { id: "kp", name: "Magnetic field of the Earth", range: [0, 9], ticks: [3, 6, 9], mark: { value: 4.5, label: "Storm" }, bars,
-      read: moment => { const bar = bars.find(item => moment >= item.from - 1e-6 && moment < item.to - 1e-6); return bar ? { value: `Kp ${bar.value.toFixed(1)}`, unit: "", note: kpWord(bar.value) } : null; } },
+      read: moment => { const bar = bars.find(item => moment >= item.from - 1e-6 && moment < item.to - 1e-6); return bar ? { value: `Kp ${bar.value.toFixed(1)}`, unit: "", note: moment === now ? kpWordNow(bar.value, level) : kpWord(bar.value) } : null; } },
     lossTrack(who, series, now),
   ];
   const days = range(from, to - 1);

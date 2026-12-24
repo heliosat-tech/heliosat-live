@@ -4,10 +4,9 @@ import { useEffect, useMemo } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import dynamic from "next/dynamic";
 import { Bell, ChevronDown, LoaderCircle, Plus, Satellite } from "lucide-react";
-import { useFleet } from "@/contexts/FleetContext";
-import { useSatelliteWatch } from "@/contexts/SatelliteWatchContext";
 import { EXAMPLES, type FleetItem } from "@/lib/fleet";
 import { latestKpOf } from "@/lib/space-weather-words";
+import { useFleet } from "@/lib/use-fleet";
 import { useLiveForecast } from "@/lib/use-live-forecast";
 import { useStormNotifications } from "@/lib/use-storm-notifications";
 import { useOrbits } from "@/lib/use-satellites";
@@ -34,7 +33,7 @@ const VIEWS = { overview: ["Overview", "Overview"], satellites: ["My satellites"
 type View = keyof typeof VIEWS;
 
 export function MissionControl({ sources, observed, outlook, kp, l1, alerts }: Props) {
-  const fleet = useFleet(), { config } = useSatelliteWatch(), search = useSearchParams(), router = useRouter(), { items, selected, ready, select } = fleet;
+  const fleet = useFleet(), search = useSearchParams(), router = useRouter(), { items, selected, ready, select } = fleet;
   const tab = search.get("view") ?? "", view: View = Object.hasOwn(VIEWS, tab) ? tab as View : "overview";
   // Notifications of strong storms have to work in every view, so they live here.
   const live = useLiveForecast(l1), notifications = useStormNotifications(live);
@@ -64,7 +63,7 @@ export function MissionControl({ sources, observed, outlook, kp, l1, alerts }: P
   /** Any other satellite can be looked at without adding it to the list. */
   const look = ({ id: next }: FleetItem) => { if (items.some(item => item.id === next)) go(next); else window.history.pushState(null, "", `?view=${view}&sat=${next}`); };
 
-  const env = buildLiveEnv(live, latestKpOf(observed, kp, live.generatedAtMs)), active = evaluateWatchAlerts(config, items, env);
+  const env = buildLiveEnv(live, latestKpOf(observed, kp, live.generatedAtMs)), active = evaluateWatchAlerts(fleet.alerts, items, env);
   const status = [...sources.map(source => source.id !== "l1-solar-wind" ? source : {
     ...source, lastUpdated: live.latest.sampleTimeUtc, detail: live.sourceLabel,
     status: classifyL1SourceStatus({ sampleTimeUtc: live.latest.sampleTimeUtc, freshness: live.freshness,
@@ -83,7 +82,7 @@ export function MissionControl({ sources, observed, outlook, kp, l1, alerts }: P
       </MissionLink>
       <nav aria-label="Views">{(Object.keys(VIEWS) as View[]).map(key => <MissionLink key={key} href={hrefOf(key)} aria-label={VIEWS[key][0]} aria-current={key === view ? "page" : undefined}><span>{VIEWS[key][0]}</span><span>{VIEWS[key][1]}</span></MissionLink>)}</nav>
     </TopStatusBar>
-    <main id="mission" tabIndex={-1}>
+    <main id="mission" tabIndex={-1} className={view === "analysis" ? "is-wide" : undefined}>
       <div className="mc-title">
         <h1>{VIEWS[view][0]}</h1>
         {(view === "overview" || view === "analysis") && satellite && !example && <div className="mc-actions">

@@ -13,20 +13,14 @@ import {
   UserPlus,
   X,
 } from 'lucide-react';
-import { FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
+import { isAuthRetryableFetchError, type AuthError } from '@supabase/supabase-js';
+import { FormEvent, useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
+import type { Saving } from '@/lib/account-sync';
 import { createClient } from '@/lib/supabase/client';
+import { accountNow, accountRead, onAskToSignIn, useAccount } from '@/lib/use-account';
 
 type AuthMode = 'login' | 'signup' | 'forgot' | 'update';
-
-type AuthUserState = {
-  email: string | null;
-  cargo: string | null;
-};
-
-type AuthProfile = {
-  cargo: string | null;
-};
 
 const AUTH_OVERLAY_Z_INDEX = 2147483647;
 
@@ -38,8 +32,8 @@ const modalTitles: Record<AuthMode, string> = {
 };
 
 const modalSubtitles: Record<AuthMode, string> = {
-  login: 'Your satellites and alerts follow you to any device.',
-  signup: 'Keep your satellites and alerts. We will ask you to confirm your email address.',
+  login: 'Your satellites, alerts and settings follow you to any device.',
+  signup: 'Keep your satellites, alerts and settings. We will ask you to confirm your email address.',
   forgot: 'We will email you a secure link.',
   update: 'Choose a new password for your account.',
 };
@@ -54,23 +48,33 @@ function getAuthRedirectUrl(mode?: 'recovery') {
   return url.toString();
 }
 
-function getFriendlyAuthError(message: string) {
-  const normalizedMessage = message.toLowerCase();
+/** What to do about it, by the code that Supabase gives. For anything else, its own words are the best that we have. */
+const authProblems: Record<string, string> = {
+  invalid_credentials: 'Incorrect email or password.',
+  email_not_confirmed: 'Confirm your email address first, with the link that we sent you.',
+  email_address_invalid: 'We cannot send emails to that address. Check that it is well written.',
+  same_password: 'That is already your password. Choose a different one.',
+  user_already_exists: 'There is already an account with that address. Sign in, or reset your password.',
+  over_email_send_rate_limit: 'Too many emails in a short time. Wait a minute and try again.',
+  over_request_rate_limit: 'Too many attempts in a short time. Wait a few minutes and try again.',
+  session_expired: 'Your session has ended. Sign in again.',
+  session_not_found: 'Your session has ended. Sign in again.',
+};
 
-  if (normalizedMessage.includes('email not confirmed')) {
-    return 'Verify your email address before signing in.';
+function getFriendlyAuthError(error: AuthError) {
+  if (isAuthRetryableFetchError(error)) {
+    return 'The server does not answer. Check your connection and try again.';
   }
 
-  if (normalizedMessage.includes('invalid login credentials')) {
-    return 'Incorrect email or password.';
-  }
-
-  if (normalizedMessage.includes('password')) {
-    return 'Your password does not meet the requirements.';
-  }
-
-  return message;
+  return authProblems[error.code ?? ''] ?? error.message;
 }
+
+const savingLabels: Record<Saving, string | null> = {
+  off: null,
+  saving: 'Saving your changes…',
+  saved: 'Your satellites, alerts and settings are saved in your account.',
+  failed: 'Your last changes are not in your account yet. They are safe in this browser, and we keep trying.',
+};
 
 function getUserInitial(email: string | null) {
   return email?.trim().charAt(0).toUpperCase() || 'U';
@@ -78,36 +82,18 @@ function getUserInitial(email: string | null) {
 
 export function AuthControls() {
   const supabase = useMemo(() => createClient(), []);
-  const [user, setUser] = useState<AuthUserState | null>(null);
+  const { user, admin, saving } = useAccount();
   const [isOpen, setIsOpen] = useState(false);
   const [mode, setMode] = useState<AuthMode>('login');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [needsConfirmation, setNeedsConfirmation] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isPasswordVisible, setIsPasswordVisible] = useState(false);
   const [isProfileMenuOpen, setIsProfileMenuOpen] = useState(false);
-
-  const buildAuthUserState = useCallback(
-    async (currentUser: { id: string; email?: string | null } | null): Promise<AuthUserState | null> => {
-      if (!supabase || !currentUser) {
-        return null;
-      }
-
-      const { data, error } = await supabase
-        .from('profiles')
-        .select('cargo')
-        .eq('id', currentUser.id)
-        .maybeSingle<AuthProfile>();
-
-      return {
-        email: currentUser.email ?? null,
-        cargo: !error ? data?.cargo ?? null : null,
-      };
-    },
-    [supabase],
-  );
 
   useEffect(() => {
     if (!isOpen) {
@@ -117,79 +103,82 @@ export function AuthControls() {
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
 
+    const closeWithEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setIsOpen(false);
+      }
+    };
+    document.addEventListener('keydown', closeWithEscape);
+
     return () => {
       document.body.style.overflow = previousOverflow;
+      document.removeEventListener('keydown', closeWithEscape);
     };
   }, [isOpen]);
 
   useEffect(() => {
-    if (!supabase) {
+    if (!notice) {
       return;
     }
 
-    let isMounted = true;
+    const timer = setTimeout(() => setNotice(null), 8000);
 
-    const loadUser = async () => {
-      const {
-        data: { user: currentUser },
-      } = await supabase.auth.getUser();
+    return () => clearTimeout(timer);
+  }, [notice]);
 
-      if (!isMounted) {
-        return;
-      }
+  useEffect(() => onAskToSignIn(() => {
+    setMode('login');
+    setIsOpen(true);
+  }), []);
 
-      setUser(await buildAuthUserState(currentUser));
-    };
+  // Tells what became of the link of an email (see app/auth/callback).
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    const result = url.searchParams.get('auth');
 
-    void loadUser();
-
-    const authResult = new URLSearchParams(window.location.search).get('auth');
-
-    if (authResult === 'verified') {
-      window.history.replaceState(null, '', window.location.pathname);
-      queueMicrotask(() => {
-        if (isMounted) {
-          setMessage('Email verified. You are signed in.');
-        }
-      });
-    } else if (authResult === 'recovery') {
-      window.history.replaceState(null, '', window.location.pathname);
-      queueMicrotask(() => {
-        if (isMounted) {
-          setMode('update');
-          setPassword('');
-          setMessage('Enter your new password.');
-          setError(null);
-          setIsOpen(true);
-        }
-      });
-    } else if (authResult === 'error') {
-      window.history.replaceState(null, '', window.location.pathname);
-      queueMicrotask(() => {
-        if (isMounted) {
-          setError('Email verification failed.');
-          setIsOpen(true);
-        }
-      });
+    if (!result) {
+      return;
     }
 
-    const {
-      data: { subscription },
-    } = supabase.auth.onAuthStateChange((_event, session) => {
-      void (async () => {
-        setUser(await buildAuthUserState(session?.user ?? null));
-      })();
-    });
+    window.history.replaceState(null, '', url.pathname);
 
-    return () => {
-      isMounted = false;
-      subscription.unsubscribe();
+    const open = (nextMode: AuthMode, status: { message?: string; error?: string } = {}) => {
+      setMode(nextMode);
+      setMessage(status.message ?? null);
+      setError(status.error ?? null);
+      setIsOpen(true);
     };
-  }, [buildAuthUserState, supabase]);
+
+    void accountRead.then(() => {
+      const isSignedIn = accountNow().user !== null;
+
+      if (result === 'verified' && isSignedIn) {
+        setNotice('Your email address is confirmed, and you are signed in.');
+      } else if (result === 'recovery' && isSignedIn) {
+        open('update');
+      } else if (result === 'confirmed' || result === 'verified') {
+        if (!isSignedIn) {
+          open('login', { message: 'Your email address is confirmed. Sign in to continue.' });
+        }
+      } else if (result === 'retry' || result === 'recovery') {
+        open('forgot', { error: 'That link has expired, was already used, or was opened in another browser. Ask for a new one and open it in this browser.' });
+      } else if (isSignedIn) {
+        setNotice('That link has expired or was already used.');
+      } else {
+        open('login', { error: 'That link has expired or was already used. Sign in, and if your email address is still to be confirmed we can send you another one.' });
+      }
+    });
+  }, []);
 
   const resetFormStatus = () => {
     setMessage(null);
     setError(null);
+    setNeedsConfirmation(false);
+  };
+
+  const showError = (problem: AuthError) => {
+    setError(getFriendlyAuthError(problem));
+    setNeedsConfirmation(problem.code === 'email_not_confirmed');
   };
 
   const openModal = (nextMode: AuthMode) => {
@@ -229,13 +218,13 @@ export function AuthControls() {
       });
 
       if (signUpError) {
-        setError(getFriendlyAuthError(signUpError.message));
+        showError(signUpError);
       } else if (data.session) {
-        setUser(await buildAuthUserState(data.user ?? null));
-        setMessage('Account created. You are signed in.');
+        setNotice('Your account is ready, and you are signed in.');
         setIsOpen(false);
       } else {
-        setMessage('Check your email to confirm your account.');
+        // Supabase answers the same when there is already an account, so as not to tell anybody who has one.
+        setMessage('We have sent you an email. Open its link in this browser to confirm your account. If it does not arrive, look in your spam. If you already had an account, just sign in.');
       }
     } else if (mode === 'forgot') {
       const { error: resetError } = await supabase.auth.resetPasswordForEmail(normalizedEmail, {
@@ -243,9 +232,9 @@ export function AuthControls() {
       });
 
       if (resetError) {
-        setError(getFriendlyAuthError(resetError.message));
+        showError(resetError);
       } else {
-        setMessage('Check your inbox for a password reset link.');
+        setMessage('If there is an account with that address, an email is on its way. Open its link in this browser.');
       }
     } else if (mode === 'update') {
       const { error: updateError } = await supabase.auth.updateUser({
@@ -253,23 +242,22 @@ export function AuthControls() {
       });
 
       if (updateError) {
-        setError(getFriendlyAuthError(updateError.message));
+        showError(updateError);
       } else {
-        setMessage('Password updated.');
+        setNotice('Your password has been changed.');
         setPassword('');
         setIsOpen(false);
       }
     } else {
-      const { data, error: signInError } = await supabase.auth.signInWithPassword({
+      const { error: signInError } = await supabase.auth.signInWithPassword({
         email: normalizedEmail,
         password,
       });
 
       if (signInError) {
-        setError(getFriendlyAuthError(signInError.message));
+        showError(signInError);
       } else {
-        setUser(await buildAuthUserState(data.user ?? null));
-        setMessage('Signed in.');
+        setPassword('');
         setIsOpen(false);
       }
     }
@@ -285,9 +273,11 @@ export function AuthControls() {
     setIsSubmitting(true);
     resetFormStatus();
 
-    const { error: resendError } = await supabase.auth.resend({
-      type: 'signup',
+    // Signing up again with an address that is still to be confirmed sends another email. `auth.resend` does too, but its link
+    // only confirms the address, without signing in.
+    const { error: resendError } = await supabase.auth.signUp({
       email: email.trim(),
+      password,
       options: {
         emailRedirectTo: getAuthRedirectUrl(),
       },
@@ -296,9 +286,9 @@ export function AuthControls() {
     setIsSubmitting(false);
 
     if (resendError) {
-      setError(getFriendlyAuthError(resendError.message));
+      showError(resendError);
     } else {
-      setMessage('Verification email sent.');
+      setMessage('We have sent you another email. Open its link in this browser. The one before does not work any more.');
     }
   };
 
@@ -307,12 +297,14 @@ export function AuthControls() {
       return;
     }
 
-    await supabase.auth.signOut();
-    setUser(null);
-    setMessage(null);
-    setError(null);
-    setIsOpen(false);
+    // Only here. The other devices of the user stay signed in.
+    const { error: signOutError } = await supabase.auth.signOut({ scope: 'local' });
+
     setIsProfileMenuOpen(false);
+
+    if (signOutError) {
+      setNotice(`You are still signed in. ${getFriendlyAuthError(signOutError)}`);
+    }
   };
 
   const shouldShowPassword = mode === 'login' || mode === 'signup' || mode === 'update';
@@ -417,6 +409,7 @@ export function AuthControls() {
                           value={email}
                           onChange={(event) => setEmail(event.target.value)}
                           required
+                          autoFocus
                           autoComplete="email"
                           className="h-12 w-full rounded-md border border-slate-700 bg-slate-900 px-4 text-base text-slate-100 outline-none transition placeholder:text-slate-600 focus:border-cyan-400"
                           placeholder="you@example.com"
@@ -440,6 +433,7 @@ export function AuthControls() {
                             onChange={(event) => setPassword(event.target.value)}
                             required
                             minLength={6}
+                            autoFocus={mode === 'update'}
                             autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
                             className="h-12 w-full rounded-md border border-slate-700 bg-slate-900 px-4 pr-14 text-base text-slate-100 outline-none transition placeholder:text-slate-600 focus:border-cyan-400"
                             placeholder="At least 6 characters"
@@ -462,13 +456,13 @@ export function AuthControls() {
                     )}
 
                     {error && (
-                      <div className="rounded-md border border-red-400/30 bg-red-500/10 px-4 py-3 text-sm text-red-100">
+                      <div role="alert" className="rounded-md border border-red-400/30 bg-red-500/10 px-4 py-3 text-sm text-red-100">
                         {error}
                       </div>
                     )}
 
                     {message && (
-                      <div className="flex items-start gap-3 rounded-md border border-emerald-400/30 bg-emerald-400/10 px-4 py-3 text-sm text-emerald-100">
+                      <div role="status" className="flex items-start gap-3 rounded-md border border-emerald-400/30 bg-emerald-400/10 px-4 py-3 text-sm text-emerald-100">
                         <MailCheck className="mt-0.5 h-4 w-4 flex-shrink-0 text-emerald-300" aria-hidden="true" />
                         <span>{message}</span>
                       </div>
@@ -493,14 +487,14 @@ export function AuthControls() {
                       </button>
                     )}
 
-                    {mode === 'signup' && message && (
+                    {(needsConfirmation || (mode === 'signup' && message)) && (
                       <button
                         type="button"
                         onClick={handleResendVerification}
                         disabled={isSubmitting}
                         className="h-10 w-full rounded-md border border-slate-700 text-sm text-slate-300 transition hover:border-cyan-400/40 hover:text-cyan-100 disabled:cursor-not-allowed disabled:text-slate-600"
                       >
-                        Resend verification
+                        Send the email again
                       </button>
                     )}
                   </form>
@@ -520,8 +514,9 @@ export function AuthControls() {
             type="button"
             onClick={() => setIsProfileMenuOpen((currentValue) => !currentValue)}
             className="flex h-11 items-center gap-2 rounded-full border border-cyan-400/30 bg-cyan-400/10 px-3 text-cyan-100 transition hover:border-cyan-300/60 hover:bg-cyan-400/15"
-            aria-label="Open profile"
+            aria-label={saving === 'failed' ? 'Open profile. Some changes are not saved yet' : 'Open profile'}
             aria-expanded={isProfileMenuOpen}
+            data-saving={saving}
           >
             <span className="flex h-7 w-7 items-center justify-center rounded-full bg-cyan-300 text-sm font-bold text-slate-950">
               {getUserInitial(user.email)}
@@ -546,8 +541,14 @@ export function AuthControls() {
                 </div>
               </div>
 
+              {savingLabels[saving] && (
+                <p role="status" className={`mb-4 whitespace-normal text-xs leading-relaxed ${saving === 'failed' ? 'text-amber-200' : 'text-slate-400'}`}>
+                  {savingLabels[saving]}
+                </p>
+              )}
+
               <div className="grid gap-2">
-                {user.cargo === 'admin' && (
+                {admin && (
                   <a
                     href="/playground"
                     onClick={() => {
@@ -559,7 +560,7 @@ export function AuthControls() {
                     <span>Playground</span>
                   </a>
                 )}
-                {user.cargo === 'admin' && (
+                {admin && (
                   <a
                     href="/console"
                     onClick={() => {
@@ -602,6 +603,7 @@ export function AuthControls() {
         </button>
       )}
       {modal}
+      {notice && createPortal(<p role="status" className="mc-notice">{notice}</p>, document.body)}
     </>
   );
 }

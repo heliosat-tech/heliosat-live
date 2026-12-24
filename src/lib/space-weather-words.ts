@@ -22,6 +22,9 @@ const grade = (value: number, steps: readonly (readonly [below: number, name: st
 /** What a reading means, in a word or two. */
 export const windWord = (speed: number) => grade(speed, [[350, "Slow"], [500, "Usual speed"], [600, "Fast"]], "Very fast");
 export const kpWord = (kp: number) => levelOf(kp) ? sentence(stormName(levelOf(kp))) : grade(kp, [[2.5, "Quiet"], [3.5, "Unsettled"]], "Disturbed");
+/** The same for the three hours under way. NOAA already gives them the Kp that it expects of them, so it can be that of a storm
+ * while its scale still says that there is none. */
+export const kpWordNow = (kp: number, level: number | null) => level === 0 && levelOf(kp) ? "Close to a storm" : kpWord(kp);
 export const apWord = (ap: number) => grade(ap, [[8, "Quiet"], [16, "Unsettled"], [30, "Disturbed"]], "Stormy");
 export const sunWord = (flux: number) => grade(flux, [[80, "Very quiet Sun"], [110, "Quiet Sun"], [150, "Moderately active Sun"], [200, "Active Sun"]], "Very active Sun");
 
@@ -40,15 +43,22 @@ export const isAhead = ({ kind, ms }: Pick<KpPoint, "kind" | "ms">, now: number)
 /** NOAA's latest Kp index: the newest bar that has already begun or, without them, the one that comes with its scales. */
 export const latestKpOf = (observed: ObservedStormScales | null, kp: readonly KpPoint[], now: number) => kp.findLast(point => !isAhead(point, now))?.kp ?? observed?.latestKp ?? null;
 
+/** Level of the storm that there is now. NOAA's scale goes back to zero every three hours, until the index grows again. That does
+ * not end a storm if this block has already reached it, or if the one before had it and NOAA expects it to last. */
+export function stormNow(observed: ObservedStormScales, kp: readonly KpPoint[], now: number): number {
+  const [before, here] = kp.filter(point => !isAhead(point, now)).slice(-2), last = here ?? before, official = Math.max(0, observed.g.level);
+  return !last || now >= last.ms + 3 * HOUR_MS ? official : Math.max(official, levelOf(last.reached ?? 0), here ? Math.min(levelOf(before.kp), levelOf(here.kp)) : 0);
+}
+
 /** `effect` is what it does to satellites, apart from the rest so that a page with better figures can say it on its own. */
 export type Situation = { title: string; text: string; effect: string; level: number | null };
 /** The answer to "is there a storm?", with what it means. */
 export function situation(observed: ObservedStormScales | null, kp: readonly KpPoint[], now: number): Situation {
   if (!observed) return { title: "NOAA’s readings are not available right now", text: "The forecast of the next hour comes from the solar wind and may still work.", effect: "", level: null };
-  const { level } = observed.g, seen = kp.filter(point => !isAhead(point, now)), latest = latestKpOf(observed, kp, now);
+  const level = stormNow(observed, kp, now), seen = kp.filter(point => !isAhead(point, now)), latest = latestKpOf(observed, kp, now);
   const peak = seen.filter(point => point.ms > now - 27 * HOUR_MS).reduce<KpPoint | null>((best, point) => !best || point.kp > best.kp ? point : best, null);
   const index = latest === null ? "" : `The Kp index, which measures it from 0 to 9, is at **${latest.toFixed(1)}**${level ? "" : ". Storms begin at about 5"}.`;
-  const passed = peak && levelOf(peak.kp) > Math.max(0, level) ? ` In the last 24 hours it reached **${peak.kp.toFixed(1)}**, a ${stormName(levelOf(peak.kp))}.` : "";
+  const passed = peak && levelOf(peak.kp) > level ? ` In the last 24 hours it reached **${peak.kp.toFixed(1)}**, a ${stormName(levelOf(peak.kp))}.` : "";
   const effect = passed && !level ? "The upper air takes about a day to settle after a storm, so drag may still be higher than usual." : EFFECTS[Math.min(5, level)];
   return { title: level ? `${sentence(sizeOf(level))} geomagnetic storm right now` : "No geomagnetic storm right now", text: `${index}${passed}`.trim(), effect, level };
 }

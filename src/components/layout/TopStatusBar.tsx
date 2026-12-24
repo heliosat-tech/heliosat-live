@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ChevronDown } from 'lucide-react';
+import { keepSettings, useSettings } from '@/lib/use-fleet';
 import { AdminIndicator } from '../auth/AdminIndicator';
 import { AuthControls } from '../auth/AuthControls';
 import { SOURCE_STATUS_LABEL, summarizeSourceStatuses, type SourceStatus } from './sourceStatus';
@@ -16,9 +17,7 @@ const TIME_ZONES: { id: string; label: string; tz?: string }[] = [
   { id: 'Asia/Tokyo', label: 'Tokyo', tz: 'Asia/Tokyo' },
 ];
 
-const TZ_STORAGE_KEY = 'helios.clockTz';
-
-const zoneOf = (id: string) => TIME_ZONES.find(zone => zone.id === id) ?? TIME_ZONES[0];
+const zoneOf = (id: string | undefined) => TIME_ZONES.find(zone => zone.id === id) ?? TIME_ZONES[0];
 const timeOf = (date: Date, zone: { tz?: string }) => new Intl.DateTimeFormat('en-GB', { timeZone: zone.tz, hour: '2-digit', minute: '2-digit', hour12: false }).format(date);
 const dayOf = (date: Date, zone: { tz?: string }) => new Intl.DateTimeFormat('en-GB', { timeZone: zone.tz, weekday: 'short', day: 'numeric', month: 'short' }).format(date);
 
@@ -51,21 +50,13 @@ const HEALTH = {
 export function TopStatusBar({ sources, children }: { sources: SourceStatus[]; children?: ReactNode }) {
   // Null until mount, so that the server and the first render of the browser agree.
   const [now, setNow] = useState<Date | null>(null);
-  const [zoneId, setZoneId] = useState('UTC');
-  const zone = zoneOf(zoneId), { tone } = summarizeSourceStatuses(sources);
+  const zone = zoneOf(useSettings().zone), { tone } = summarizeSourceStatuses(sources);
 
   useEffect(() => {
-    const first = window.setTimeout(() => {
-      setNow(new Date());
-      try { setZoneId(zoneOf(window.localStorage.getItem(TZ_STORAGE_KEY) ?? 'UTC').id); } catch { /* UTC then. */ }
-    }, 0);
+    const first = window.setTimeout(() => setNow(new Date()), 0);
     const timer = setInterval(() => setNow(new Date()), 5_000);
     return () => { window.clearTimeout(first); clearInterval(timer); };
   }, []);
-  const chooseZone = (id: string) => {
-    setZoneId(id);
-    try { window.localStorage.setItem(TZ_STORAGE_KEY, id); } catch { /* Not remembered. */ }
-  };
 
   return (
     <header className="mc-header">
@@ -74,7 +65,7 @@ export function TopStatusBar({ sources, children }: { sources: SourceStatus[]; c
         <div className="mc-tools">
           <Menu name="Time zone" label={<span>{now ? timeOf(now, zone) : '--:--'} <small>{zone.label}</small></span>}>{close => <>
             <p>{now && dayOf(now, zone)}</p>
-            <ul>{TIME_ZONES.map(item => <li key={item.id}><button type="button" aria-pressed={item.id === zone.id} onClick={() => { chooseZone(item.id); close(); }}><span>{item.label}</span><span>{now && timeOf(now, item)}</span></button></li>)}</ul></>}
+            <ul>{TIME_ZONES.map(item => <li key={item.id}><button type="button" aria-pressed={item.id === zone.id} onClick={() => { keepSettings({ zone: item.id }); close(); }}><span>{item.label}</span><span>{now && timeOf(now, item)}</span></button></li>)}</ul></>}
           </Menu>
           <Menu name={`Data sources: ${HEALTH[tone]}`} label={<><i data-tone={tone} aria-hidden="true" /><span>{HEALTH[tone]}</span></>}>{() => <>
             <p>Where the data comes from, and when it last arrived ({zone.label})</p>

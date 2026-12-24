@@ -1,26 +1,35 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { addItem, emptyFleet, EXAMPLES, fromAccount, joinAccount, MAX_FLEET, readFleet, removeItem, toAccount, watchById } from "../src/lib/fleet.ts";
+import { addAlert, addItem, changeSettings, emptyFleet, EXAMPLES, FLEET_KEY, fromAccount, joinAccount, MAX_FLEET, merge, nothing, OLD_KEYS, readAlerts, readFleet, removeAlert, removeItem, same, savedOf, selectItem, toAccount } from "../src/lib/fleet.ts";
+import { createFleetStore } from "../src/lib/use-fleet.ts";
 import { buildLiveEnv, crosses, ENV_VARIABLE_ORDER, ENV_VARS, evaluateWatchAlerts, formatEnvValue, formatThreshold } from "../src/services/watchAlertService.ts";
 import { createStore, notInCatalogue } from "../src/lib/use-satellites.ts";
 
-const [iss, hubble, sentinel] = EXAMPLES, fleet = (items, selected = items[0]?.id ?? null, owner = null) => ({ items, selected, owner });
+const [iss, hubble, sentinel, paz] = EXAMPLES, saved = (items, rest) => ({ ...nothing, items, selected: items[0]?.id ?? null, ...rest }), fleet = (items, rest) => ({ ...emptyFleet, ...saved(items), ...rest });
+const kp = (id, value = 5) => ({ id, variable: "kp", comparator: "gte", value }), group = (...thresholds) => [{ id: "g", name: "Main", thresholds }];
+/** What a browser keeps, under the names that it uses. */
+const browser = entries => key => entries[key] ?? null, now = value => browser({ [FLEET_KEY]: JSON.stringify(value) });
 
 /* ---------- The list ---------- */
 
 test("the saved list is read back, and what is damaged in it is left out", () => {
-  const saved = fleet([iss, hubble], hubble.id, "me");
-  assert.deepEqual(readFleet(JSON.stringify(saved)), saved);
-  const messy = { items: [iss, null, { id: "x", name: "No" }, { id: 5, name: "  " }, { id: -1, name: "No" }, iss, { ...hubble, name: `  ${hubble.name} ` }], selected: 999, owner: 7 };
-  assert.deepEqual(readFleet(JSON.stringify(messy)), fleet([iss, hubble]));
-  for (const nothing of [null, "", "{", "null", "[]", "{}"]) assert.deepEqual(readFleet(nothing), emptyFleet, String(nothing));
-  assert.equal(readFleet(JSON.stringify(fleet(Array.from({ length: 80 }, (_, k) => ({ id: k + 1, name: `S${k}` }))))).items.length, MAX_FLEET);
+  const kept = fleet([iss, hubble], { selected: hubble.id, alerts: { [iss.id]: group(kp("a")) }, settings: { zone: "local" }, owner: "me", agreed: saved([iss]), version: "v1" });
+  assert.deepEqual(readFleet(now(kept)), kept);
+  const messy = { items: [iss, null, { id: "x", name: "No" }, { id: 5, name: "  " }, { id: -1, name: "No" }, iss, { ...hubble, name: `  ${hubble.name} ` }], selected: 999, owner: 7, settings: { zone: 3, other: "x" },
+    alerts: { [iss.id]: [null, { id: "g" }, { id: "g", thresholds: [kp("a"), { ...kp("b"), variable: "luck" }, { ...kp("c"), value: "5" }] }], junk: group(kp("a")) } };
+  assert.deepEqual(readFleet(now(messy)), fleet([iss, hubble], { alerts: { [iss.id]: [{ id: "g", name: "Alerts", thresholds: [kp("a")] }] } }));
+  for (const none of ["", "{", "null", "[]", "{}"]) assert.deepEqual(readFleet(browser({ [FLEET_KEY]: none })), emptyFleet, none);
+  assert.deepEqual(readFleet(() => null), emptyFleet);
+  assert.equal(readFleet(now(fleet(Array.from({ length: 80 }, (_, k) => ({ id: k + 1, name: `S${k}` }))))).items.length, MAX_FLEET);
 });
 
-test("the list that the drag forecast used to keep is taken over, unless there is a newer one", () => {
-  const old = JSON.stringify({ items: [iss, hubble], focusedId: hubble.id });
-  assert.deepEqual(readFleet(null, old), fleet([iss, hubble], hubble.id)); assert.deepEqual(readFleet(JSON.stringify(fleet([sentinel])), old), fleet([sentinel]));
-  assert.deepEqual(readFleet(JSON.stringify(emptyFleet), old), emptyFleet, "an empty list is a choice too");
+test("what earlier versions kept on its own is taken over, unless there is something newer", () => {
+  const old = { [OLD_KEYS.selection]: JSON.stringify({ items: [iss, hubble], focusedId: hubble.id }), [OLD_KEYS.alerts]: JSON.stringify({ "celestrak-active:25544": group(kp("a")) }), [OLD_KEYS.zone]: "Europe/Madrid", [OLD_KEYS.design]: "h=500" };
+  const taken = { alerts: { [iss.id]: group(kp("a")) }, settings: { zone: "Europe/Madrid", design: "h=500" } };
+  assert.deepEqual(readFleet(browser(old)), fleet([iss, hubble], { selected: hubble.id, ...taken }));
+  // The version of December of 2026 already had one list, with the alerts and the settings apart.
+  assert.deepEqual(readFleet(browser({ ...old, [FLEET_KEY]: JSON.stringify({ items: [sentinel], selected: sentinel.id, owner: "me" }) })), fleet([sentinel], { owner: "me", ...taken }));
+  assert.deepEqual(readFleet(browser({ ...old, [FLEET_KEY]: JSON.stringify(emptyFleet) })), emptyFleet, "an empty list is a choice too");
 });
 
 test("satellites are added once, and removing one chooses its neighbour", () => {
@@ -29,33 +38,96 @@ test("satellites are added once, and removing one chooses its neighbour", () => 
   const again = addItem(three, iss); assert.equal(again.items.length, 3); assert.equal(again.selected, iss.id);
   assert.equal(removeItem(again, iss.id).selected, hubble.id); assert.equal(removeItem(three, sentinel.id).selected, hubble.id); assert.equal(removeItem(three, iss.id).selected, sentinel.id);
   assert.equal(removeItem(three, 1), three); assert.equal(removeItem(fleet([iss]), iss.id).selected, null);
+  assert.equal(selectItem(three, sentinel.id), three); assert.equal(selectItem(three, 1), three); assert.equal(selectItem(three, iss.id).selected, iss.id);
   // Undoing puts it back where it was.
   assert.deepEqual(addItem(removeItem(three, hubble.id), hubble, 1).items, three.items);
   const full = fleet(Array.from({ length: MAX_FLEET }, (_, k) => ({ id: k + 1, name: `S${k}` })));
   assert.equal(addItem(full, iss), full);
 });
 
-/* ---------- The account ---------- */
-
-const alert = [{ id: "a", name: "Main", thresholds: [{ id: "t", variable: "kp", comparator: "gte", value: 5 }] }];
-
-test("a list survives the trip to the account and back, in the shape that earlier versions wrote", () => {
-  const { tracked, instruments } = toAccount([iss, hubble], { [iss.id]: alert, [hubble.id]: [], 7: alert }, id => id === iss.id ? { line1: "1 25544U", line2: "2 25544" } : null);
-  assert.deepEqual(fromAccount(tracked), [iss, hubble]); assert.deepEqual(watchById(instruments), { [iss.id]: alert }, "only the alerts of the satellites in the list");
-  assert.equal(tracked[0].line1, "1 25544U"); assert.equal(tracked[1].line1, "");
-  // Earlier versions only wrote the two lines of the orbit.
-  assert.deepEqual(fromAccount([{ name: "ISS (ZARYA)", line1: "1 25544U 98067A", line2: "2 25544" }, { name: "Junk", line1: "" }, null]), [{ id: 25544, name: "ISS (ZARYA)" }]);
-  assert.deepEqual(fromAccount("nonsense"), []); assert.deepEqual(watchById(null), {}); assert.deepEqual(watchById({ "celestrak-stations:025544": alert, junk: alert, "5": "no" }), { 25544: alert });
+test("alerts come and go one by one, and a satellite that comes back finds its own", () => {
+  const one = addAlert(fleet([iss]), iss.id, { variable: "kp", comparator: "gte", value: 5 }), two = addAlert(one, iss.id, { variable: "speed", comparator: "gt", value: 600 }), [{ id, thresholds: [first, second] }] = two.alerts[iss.id];
+  assert.equal(two.alerts[iss.id].length, 1); assert.notEqual(first.id, second.id);
+  assert.deepEqual(removeAlert(two, iss.id, id, first.id).alerts[iss.id][0].thresholds, [second]); assert.deepEqual(removeAlert(one, iss.id, id, first.id).alerts, {}); assert.deepEqual(removeAlert(one, hubble.id, id, first.id), one);
+  const gone = removeItem(one, iss.id); assert.deepEqual(savedOf(gone).alerts, {}); assert.deepEqual(savedOf(addItem(gone, iss)).alerts, one.alerts);
 });
 
-test("signing in adds what was chosen before, and never the list of somebody else", () => {
-  const guest = fleet([sentinel, iss]), saved = [iss, hubble];
-  const joined = joinAccount(guest, "me", saved);
-  assert.deepEqual(joined, fleet([iss, hubble, sentinel], sentinel.id, "me"));
-  assert.deepEqual(joinAccount(fleet([sentinel], sentinel.id, "me"), "me", saved), fleet(saved, iss.id, "me"), "the account is newer than the copy of this browser");
-  assert.deepEqual(joinAccount(fleet([sentinel], sentinel.id, "other"), "me", saved), fleet(saved, iss.id, "me"));
-  // With nothing saved yet, a guest keeps the list and the one of another account does not count.
-  assert.deepEqual(joinAccount(guest, "me", null), { ...guest, owner: "me" }); assert.deepEqual(joinAccount(fleet([sentinel], sentinel.id, "other"), "me", null), fleet([], null, "me"));
+test("a setting only counts as a change when it is another one", () => {
+  const madrid = changeSettings(emptyFleet, { zone: "Europe/Madrid" });
+  assert.deepEqual(madrid.settings, { zone: "Europe/Madrid" }); assert.equal(changeSettings(madrid, { zone: "Europe/Madrid" }), madrid); assert.deepEqual(changeSettings(madrid, { design: "h=500" }).settings, { zone: "Europe/Madrid", design: "h=500" });
+});
+
+/* ---------- The account ---------- */
+
+test("everything survives the trip to the account and back", () => {
+  const mine = saved([iss, hubble], { selected: hubble.id, alerts: { [iss.id]: group(kp("a")) }, settings: { zone: "local", design: "h=500" } });
+  const row = toAccount({ ...mine, alerts: { ...mine.alerts, 7: group(kp("b")) } }, id => id === iss.id ? { line1: "1 25544U", line2: "2 25544" } : null);
+  assert.deepEqual(fromAccount(row), mine, "but for the alerts of a satellite that is not on the list");
+  // The database does not keep the order of the fields.
+  const shuffled = value => Array.isArray(value) ? value.map(shuffled) : value && typeof value === "object" ? Object.fromEntries(Object.entries(value).reverse().map(([key, item]) => [key, shuffled(item)])) : value;
+  assert.ok(same(fromAccount(shuffled(row)), mine));
+  assert.equal(row.tracked[0].line1, "1 25544U"); assert.equal(row.tracked[1].line1, "");
+});
+
+test("a row of an earlier version is understood, and nonsense is not", () => {
+  const row = { tracked: [{ name: "ISS (ZARYA)", line1: "1 25544U 98067A", line2: "2 25544" }, { name: "Junk", line1: "" }, null], instruments: { "celestrak-stations:025544": group(kp("a")) } };
+  assert.deepEqual(fromAccount(row), saved([{ id: 25544, name: "ISS (ZARYA)" }], { alerts: { 25544: group(kp("a")) } }));
+  for (const none of [null, { tracked: "nonsense", instruments: null }, { tracked: [], instruments: { settings: "x" } }]) assert.deepEqual(fromAccount(none), nothing);
+  assert.deepEqual(readAlerts({ junk: group(kp("a")), "5": "no" }), {});
+});
+
+test("two copies that grew apart are joined without losing what either side did", () => {
+  const before = saved([iss, hubble], { alerts: { [iss.id]: group(kp("a"), kp("b")) }, settings: { zone: "UTC", design: "h=500" } });
+  const here = saved([hubble, paz], { alerts: { [hubble.id]: group(kp("c")) }, settings: { zone: "local", design: "h=500" } }), there = saved([iss, hubble, sentinel], { selected: sentinel.id, alerts: { [iss.id]: group(kp("b")) }, settings: { zone: "UTC", design: "h=600" } });
+  const joined = merge(before, here, there);
+  assert.deepEqual(joined, saved([hubble, sentinel, paz], { selected: hubble.id, alerts: { [hubble.id]: group(kp("c")) }, settings: { zone: "local", design: "h=600" } }));
+  assert.deepEqual(merge(before, before, there), there, "nothing new here"); assert.equal(merge(before, here, before), here, "nothing new there");
+  // An alert removed on one side stays removed, and one added on the other to the same group stays.
+  assert.deepEqual(merge(before, { ...before, alerts: { [iss.id]: group(kp("b")) } }, { ...before, alerts: { [iss.id]: group(kp("a"), kp("b"), kp("d", 7)) } }).alerts, { [iss.id]: group(kp("b"), kp("d", 7)) });
+  // The chosen one cannot be one that is gone.
+  assert.equal(merge(saved([iss, hubble]), saved([iss, hubble], { selected: hubble.id }), saved([iss])).selected, iss.id);
+  const many = from => Array.from({ length: 40 }, (_, k) => ({ id: from + k, name: `S${from + k}` })); assert.equal(merge(nothing, saved(many(100)), saved(many(200))).items.length, MAX_FLEET);
+});
+
+test("signing in adds what was made before, and never what somebody else left", () => {
+  const guest = fleet([sentinel, iss], { settings: { zone: "local" } }), account = saved([iss, hubble], { alerts: { [iss.id]: group(kp("a")) }, settings: { zone: "UTC", design: "h=500" } });
+  assert.deepEqual(joinAccount(guest, "me", account, "v1"), { ...saved([iss, hubble, sentinel], { selected: sentinel.id, alerts: account.alerts, settings: { zone: "local", design: "h=500" } }), owner: "me", agreed: account, version: "v1" });
+  const stranger = fleet([paz], { owner: "other", agreed: saved([paz]), version: "x", alerts: { [paz.id]: group(kp("z")) } });
+  assert.deepEqual(joinAccount(stranger, "me", account, "v1"), { ...account, owner: "me", agreed: account, version: "v1" });
+  // With nothing saved yet, a guest keeps everything and what another account left does not count.
+  assert.deepEqual(joinAccount(guest, "me", nothing, null), { ...guest, owner: "me", agreed: nothing }); assert.deepEqual(joinAccount(stranger, "me", nothing, null), { ...emptyFleet, owner: "me", agreed: nothing });
+});
+
+test("coming back joins what was left to save with what changed elsewhere", () => {
+  const agreed = saved([iss, hubble]), mine = fleet([iss, hubble, paz], { selected: paz.id, owner: "me", agreed, version: "v1" });
+  assert.deepEqual(joinAccount(mine, "me", saved([hubble, sentinel]), "v2").items, [hubble, sentinel, paz]);
+  // Versions that took no note of the last agreement only have a copy of the account, unless it never got there.
+  const copy = { ...mine, agreed: null, version: null };
+  assert.deepEqual(joinAccount(copy, "me", saved([hubble]), "v2").items, [hubble]); assert.deepEqual(joinAccount(copy, "me", nothing, null).items, mine.items);
+  // On opening, the chosen one is that of the last device. With the page open it stays as it is.
+  const quiet = fleet([iss, hubble], { owner: "me", agreed, version: "v1" }), elsewhere = { ...agreed, selected: hubble.id };
+  assert.equal(joinAccount(quiet, "me", elsewhere, "v2").selected, hubble.id); assert.equal(joinAccount(quiet, "me", elsewhere, "v2", true).selected, iss.id); assert.equal(joinAccount(quiet, "me", saved([hubble]), "v2", true).selected, hubble.id);
+  // Undoing a removal still finds the alerts, and removing the satellite on another device takes them away.
+  const removed = removeItem({ ...quiet, alerts: { [iss.id]: group(kp("a")) } }, iss.id);
+  assert.deepEqual(joinAccount(removed, "me", agreed, "v2").alerts, { [iss.id]: group(kp("a")) }); const watched = { alerts: { [iss.id]: group(kp("a")) } }; assert.deepEqual(joinAccount({ ...quiet, ...watched, agreed: { ...agreed, ...watched } }, "me", saved([hubble]), "v2").alerts, {});
+});
+
+/* ---------- The browser ---------- */
+
+test("every change starts from what another tab has written", () => {
+  const disk = new Map(), open = () => createFleetStore({ get: key => disk.get(key) ?? null, set: (key, value) => { disk.set(key, value); } });
+  const one = open(), two = open(); let drawn = 0; one.subscribe(() => { drawn++; });
+  assert.equal(one.get().ready, false); one.refresh(); two.refresh(); assert.equal(one.get().ready, true); assert.equal(drawn, 1);
+  one.change(all => addItem(all, iss)); two.change(all => addItem(all, hubble)); assert.deepEqual(two.get().fleet.items, [iss, hubble], "it had not heard of the first one");
+  one.refresh(); assert.deepEqual(one.get().fleet.items, [iss, hubble]); drawn = 0; one.refresh(); one.change(all => selectItem(all, hubble.id)); assert.equal(drawn, 0, "nothing new, nothing drawn");
+  disk.clear(); one.refresh(); assert.deepEqual(one.get().fleet.items, [iss, hubble], "clearing the storage does not empty an open page");
+});
+
+test("a browser that refuses storage keeps the list for as long as the page", () => {
+  const no = () => { throw new Error("no"); }, store = createFleetStore({ get: no, set: no });
+  store.change(all => addItem(all, iss)); store.change(all => addItem(all, hubble)); store.refresh(); assert.deepEqual(store.get().fleet.items, [iss, hubble]);
+  // One that is full keeps what it had, which is older than the page.
+  const full = createFleetStore({ get: now(fleet([paz])), set: no }); full.change(all => addItem(all, iss)); full.refresh(); assert.deepEqual(full.get().fleet.items, [paz, iss]);
 });
 
 /* ---------- Alerts ---------- */

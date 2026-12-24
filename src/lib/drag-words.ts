@@ -73,6 +73,7 @@ export function fallDates(decay: Pick<Decay, "startDay" | "years">): { typical: 
 
 /** "Mar to May 2027" or "25 to 28 Dec 2026", without repeating what both dates share. */
 export function datesBetween(first: string, last: string): string {
+  if (first === last) return last;
   const a = first.split(NB), b = last.split(NB);
   let own = a.length;
   while (own > 1 && a[own - 1] === b[b.length - a.length + own - 1]) own--;
