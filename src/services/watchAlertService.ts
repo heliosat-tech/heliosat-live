@@ -1,6 +1,5 @@
 import type { L1ForecastPanelData } from './l1ForecastPanelService';
-import type { Comparator, EnvVariable, Threshold, WatchConfig } from '@/contexts/SatelliteWatchContext';
-import type { FleetItem } from '@/lib/fleet';
+import type { Comparator, EnvVariable, FleetItem, Threshold, WatchConfig } from '@/lib/fleet';
 
 // What an operator can set an alert on: the live solar wind and the disturbance that it causes.
 export interface EnvVarDef {

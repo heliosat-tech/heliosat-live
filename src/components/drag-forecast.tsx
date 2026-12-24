@@ -6,7 +6,6 @@ import DragResults, { History, type Context } from "@/components/drag-forecast-r
 import { FollowButton } from "@/components/mission/FollowButton";
 import { MissionLink } from "@/components/mission/MissionLink";
 import { SatelliteSearch } from "@/components/mission/SatelliteSearch";
-import { useFleet } from "@/contexts/FleetContext";
 import { historyOf, withCurrent } from "@/lib/current-orbit";
 import { createSun, dayOf, fitSatellite, isoOf, isSunSynchronous, pastOf, type SatelliteFit } from "@/lib/drag-forecast";
 import { altitudeFromRevolutions } from "@/lib/drag-model";
@@ -22,31 +21,27 @@ import type { HistoryPayload } from "@/lib/orbit-history";
 import { outOfRange, publicName } from "@/lib/satellite-summary";
 import { elongated } from "@/lib/satellite-words";
 import type { SolarOutlook } from "@/lib/solar-outlook";
+import { accountRead } from "@/lib/use-account";
+import { fleetStore, keepSettings, useFleet } from "@/lib/use-fleet";
 import { useOrbits } from "@/lib/use-satellites";
 
-const STORAGE_KEY = "heliosat.drag-forecast.v1";
-/** The mission in design is kept apart, so that looking at a satellite in orbit does not lose it. */
-const DESIGN_KEY = "heliosat.drag-forecast.design.v1";
 /** After this long without its past orbits, a first forecast starts from the present one. */
 const PATIENCE_MS = 4000;
 const NODE_TIMES = [[6, "06:00, dawn–dusk"], [9.5, "09:30"], [10.5, "10:30"], [12, "12:00"], [13.5, "13:30"], [15, "15:00"], [18, "18:00, dusk–dawn"], [22, "22:00"]] as const;
 const clock = (hours: number) => { const minutes = Math.round(hours * 60) % 1440; return `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`; };
 
 type Archive = { history: HistoryPayload } | { failed: true };
-// Private browsing can refuse storage; then nothing is remembered.
-const stored = (key: string) => { try { return localStorage.getItem(key); } catch { return null; } };
-const store = (key: string, value: string) => { try { localStorage.setItem(key, value); } catch { /* Not remembered. */ } };
 /** The address follows the satellite, so that a reload or another view shows the same one. */
 const show = (satellite: number | null) => window.history.replaceState(null, "", satellite === null ? "?view=forecast" : `?view=forecast&sat=${satellite}`);
 
 /** What to show first: the plan of a shared link, the satellite in the address, or what was here the last time. */
-function firstPlan(query: string, today: string, fleet: Pick<Fleet, "items" | "selected">): Plan {
-  const asked = planFromQuery(query, today), last = planFromQuery(stored(STORAGE_KEY) ?? "", today);
+function firstPlan(query: string, today: string, { items, selected, settings }: Fleet): Plan {
+  const asked = planFromQuery(query, today), last = planFromQuery(settings.forecast ?? "", today);
   // A link from another view carries just the satellite. A shared one also carries the plan.
   if (asked && [...new URLSearchParams(query).keys()].some(key => key !== "view" && key !== "sat")) return asked;
-  const design = planFromQuery(stored(DESIGN_KEY) ?? "", today), base = last ?? startingPlan(today), plan = design?.mode === "design" ? { ...base, craft: design.craft, design: design.design } : base;
+  const design = planFromQuery(settings.design ?? "", today), base = last ?? startingPlan(today), plan = design?.mode === "design" ? { ...base, craft: design.craft, design: design.design } : base;
   if (!asked && last?.mode === "design") return plan;
-  return aimAt(plan, asked?.satellite ?? fleet.items.find(item => item.id === fleet.selected) ?? last?.satellite ?? EXAMPLES[0]);
+  return aimAt(plan, asked?.satellite ?? items.find(item => item.id === selected) ?? last?.satellite ?? EXAMPLES[0]);
 }
 
 export default function DragForecast() {
@@ -58,8 +53,7 @@ export default function DragForecast() {
   const [names, setNames] = useState<CatalogueRow[] | null>(null);
   const [archives, setArchives] = useState<Record<number, Archive>>({});
   const [waited, setWaited] = useState<number | null>(null);
-  const alive = useRef(true), asked = useRef(new Set<number>()), mine = useRef<Pick<Fleet, "items" | "selected">>(fleet);
-  useEffect(() => { mine.current = fleet; }, [fleet]);
+  const alive = useRef(true), asked = useRef(new Set<number>()), written = useRef<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -67,11 +61,11 @@ export default function DragForecast() {
     const outlook = getSolar();
     void (async () => {
       const query = window.location.search, today = new Date().toISOString().slice(0, 10), model = await loadModel();
-      // NOAA gets a moment to answer, so that the numbers do not change right after they appear.
-      const early = await Promise.race([outlook, new Promise<null>(resolve => setTimeout(resolve, 4000, null))]);
+      // NOAA and the account get a moment to answer, so that nothing changes right after it appears.
+      const soon = <T,>(answer: Promise<T>) => Promise.race([answer, new Promise<null>(resolve => setTimeout(resolve, 4000, null))]), [early] = await Promise.all([soon(outlook), soon(accountRead)]);
       if (cancelled) return;
       setFiles(model); setLive(early);
-      const first = firstPlan(query, today, mine.current);
+      const first = firstPlan(query, today, fleetStore.get().fleet);
       setPlan(first);
       if (first.mode === "orbit" && !new URLSearchParams(query).has("sat")) show(first.satellite!.id);
       const late = early ?? await outlook;
@@ -81,7 +75,14 @@ export default function DragForecast() {
     loadNames().then(rows => { if (!cancelled) setNames(rows); }, () => {});
     return () => { cancelled = true; alive.current = false; };
   }, []);
-  useEffect(() => { if (plan) { store(STORAGE_KEY, planToQuery(plan)); store(DESIGN_KEY, planToQuery({ ...plan, mode: "design" })); } }, [plan]);
+  useEffect(() => {
+    if (!plan) return;
+    // The mission in design is kept apart, so that looking at a satellite in orbit does not lose it. The one that was here on
+    // opening may be an example, or come from a link, and it only counts as the mission of the user once something in it changes.
+    const design = planToQuery({ ...plan, mode: "design" }), changed = written.current !== null && written.current !== design;
+    written.current = design;
+    keepSettings({ forecast: planToQuery(plan), ...(changed && { design }) });
+  }, [plan]);
 
   const flying = plan?.mode === "orbit", id = flying ? plan.satellite?.id ?? null : null;
   const orbits = useOrbits(useMemo(() => id === null ? [] : [id], [id])), present = id === null ? undefined : orbits.get(id), tle = present?.value ?? null;

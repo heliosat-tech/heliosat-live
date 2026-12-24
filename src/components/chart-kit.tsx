@@ -5,6 +5,8 @@ import type { ReactElement } from "react";
 import { CartesianGrid, ResponsiveContainer, XAxis } from "recharts";
 import { monthYear, shortDay } from "@/lib/drag-words";
 
+export { niceStep, scale } from "@/lib/chart-scale";
+
 export const DAY_MS = 86_400_000;
 
 export type TipRow = { label: string; value: string };
@@ -27,21 +29,11 @@ export const text = { fontSize: 11, fill: "var(--foreground)" };
 /** Labels that can land on a line carry an edge of the background colour. */
 export const halo = { ...text, stroke: "var(--card)", strokeWidth: 4, paintOrder: "stroke" };
 
-/** Round tick values, about `count` steps between both ends. */
-export function niceStep(span: number, count: number) {
-  const raw = Math.max(span, 1e-9) / count, power = 10 ** Math.floor(Math.log10(raw));
-  return [1, 2, 2.5, 5, 10].map(factor => factor * power).find(step => step >= raw * 0.999)!;
-}
-export function scale(low: number, high: number, count = 4) {
-  const step = niceStep(high - low, count), from = Math.floor(low / step + 1e-6), to = Math.max(from + 1, Math.ceil(high / step - 1e-6));
-  return { domain: [from * step, to * step] as [number, number], ticks: Array.from({ length: to - from + 1 }, (_, k) => Number(((from + k) * step).toPrecision(10))) };
-}
-
-/** First of January of each year inside the range, thinned to at most eight. */
-function yearTicks(from: number, to: number) {
+/** First of January of each year inside the range, thinned to at most `most` of them. */
+function yearTicks(from: number, to: number, most = 8) {
   const first = new Date(from * DAY_MS).getUTCFullYear() + 1, last = new Date(to * DAY_MS).getUTCFullYear(), count = last - first + 1;
   if (count < 2) return Array.from({ length: 5 }, (_, k) => from + (to - from) * k / 4);
-  const step = [1, 2, 5, 10, 20, 25].find(s => count / s <= 8) ?? 50;
+  const step = [1, 2, 5, 10, 20, 25].find(s => count / s <= most) ?? 50;
   return Array.from({ length: count }, (_, k) => first + k).filter(year => year % step === 0).map(year => Date.UTC(year, 0, 1) / DAY_MS);
 }
 export const yearOf = (day: number) => new Date(day * DAY_MS).getUTCFullYear();
@@ -72,8 +64,12 @@ const monthLabel = (ticks: readonly number[]) => (day: number) => {
 };
 /** Dates under a chart that covers from a few weeks to many years. */
 export const dateAxis = (from: number, to: number, count = 6, labels = true) => {
-  const span = to - from;
-  if (span > 1200) return timeAxis(from, to, labels);
-  const ticks = span > 100 ? monthTicks(from, to, count) : dayTicks(from, to, count - 1);
-  return <XAxis {...axis} type="number" dataKey="day" domain={[from, to]} ticks={ticks} tickFormatter={!labels ? () => "" : span > 100 ? monthLabel(ticks) : shortDay} height={labels ? 24 : 8}/>;
+  if (to - from > 1200) return timeAxis(from, to, labels);
+  const { ticks, text } = dateMarks(from, to, count);
+  return <XAxis {...axis} type="number" dataKey="day" domain={[from, to]} ticks={ticks} tickFormatter={!labels ? () => "" : text} height={labels ? 24 : 8}/>;
 };
+/** The same dates and how to write them, for a chart that draws its own axis. */
+export function dateMarks(from: number, to: number, count: number): { ticks: number[]; text: (day: number) => string } {
+  const span = to - from, ticks = span > 1200 ? yearTicks(from, to, count) : span > 100 ? monthTicks(from, to, count) : dayTicks(from, to, count - 1);
+  return { ticks, text: span > 1200 ? day => String(yearOf(day)) : span > 100 ? monthLabel(ticks) : shortDay };
+}

@@ -97,7 +97,8 @@
 .df-key i[data-kind="shade"] { height: 12px; border: 0; border-radius: 2px; background: color-mix(in srgb, var(--foreground) 11%, transparent); }
 .df-key i[data-kind="dot"] { width: 7px; height: 7px; border: 0; border-radius: 50%; background: var(--df-ink); }
 .df-key i[data-kind="ink"] { border-top-color: var(--df-ink); }
-.df-key i:is([data-kind="past"], [data-kind="next"], [data-kind="storm"]) { width: 10px; height: 12px; border: 0; border-radius: 2px 2px 0 0; background: #5b6775; }
+.df-key i[data-kind="calm"] { border-top: 1.5px dashed var(--df-other); }
+.df-key i:is([data-kind="next"], [data-kind="storm"]) { width: 10px; height: 12px; border: 0; border-radius: 2px 2px 0 0; background: #5b6775; }
 .df-key i[data-kind="next"] { background: repeating-linear-gradient(135deg, #7b8794 0 2px, transparent 2px 4.5px); box-shadow: inset 0 0 0 1px #7b8794; }
 .df-key i[data-kind="storm"] { background: var(--df-main); }
 .df-key i[data-kind="ring"] { width: 8px; height: 8px; border: 1.25px solid var(--df-ink); border-radius: 50%; }
@@ -110,7 +111,7 @@
 .df-table { width: 100%; border-collapse: collapse; font-size: 14px; font-variant-numeric: tabular-nums; }
 .df-table th, .df-table td { padding: 9px 12px 9px 6px; border-top: 1px solid var(--border); text-align: left; vertical-align: top; font-weight: 400; white-space: nowrap; }
 .df-table thead th { padding-top: 4px; border-top: 0; font-size: 12.5px; color: var(--muted-foreground); }
-.df-table small { display: block; margin-top: 1px; font-size: 12px; color: var(--muted-foreground); }
+.df-table small { display: block; margin-top: 1px; font-size: 12px; font-weight: 400; color: var(--muted-foreground); }
 .df-table tbody th { font-weight: 600; }
 .df-table tbody th button { min-height: 0; padding: 0; border: 0; background: transparent; font: inherit; color: var(--primary); text-decoration: underline; text-underline-offset: 3px; text-decoration-color: color-mix(in srgb, var(--primary) 40%, transparent); }
 .df-table tbody th button:hover { text-decoration-color: currentColor; }

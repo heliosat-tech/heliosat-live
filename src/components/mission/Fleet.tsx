@@ -4,12 +4,13 @@ import { Fragment, useMemo, useRef, useState, type ReactNode } from "react";
 import dynamic from "next/dynamic";
 import { ArrowDown, ArrowUp, Bell, ChevronsUpDown, CircleAlert, LoaderCircle, Plus, Trash2, Undo2 } from "lucide-react";
 import { Rich } from "@/components/drag-forecast-results";
-import { useFleet } from "@/contexts/FleetContext";
 import { altitudeOf } from "@/lib/current-orbit";
 import { fullDay, height, metres, speed, speedRange } from "@/lib/drag-words";
 import { EXAMPLES, MAX_FLEET, type FleetItem } from "@/lib/fleet";
 import type { SatelliteSummary } from "@/lib/satellite-summary";
 import { change, doing, fallOf, fleetLead, identity, lossOf, shift } from "@/lib/satellite-words";
+import { askToSignIn, useAccount } from "@/lib/use-account";
+import { useFleet } from "@/lib/use-fleet";
 import { useMedia } from "@/lib/use-media";
 import { notInCatalogue, useSummaries, type Entry, type useOrbits } from "@/lib/use-satellites";
 import type { ActiveWatchAlert, LiveEnv } from "@/services/watchAlertService";
@@ -38,7 +39,7 @@ function Head({ label, by, order, setOrder }: { label: string; by: NonNullable<O
 export function Fleet({ orbits, live, alerts }: { orbits: ReturnType<typeof useOrbits>; live: LiveEnv; alerts: ActiveWatchAlert[] }) {
   const fleet = useFleet(), { items, selected } = fleet, wide = useMedia("(min-width: 1200px)"), summaries = useSummaries(useMemo(() => items.map(item => item.id), [items]));
   const [order, setOrder] = useState<Order>(null), [open, setOpen] = useState(false), [removed, setRemoved] = useState<{ item: FleetItem; at: number } | null>(null);
-  const list = useRef<HTMLDivElement>(null);
+  const list = useRef<HTMLDivElement>(null), account = useAccount();
   const rows = useMemo(() => {
     const all = items.map((item): Row => {
       const entry = summaries.get(item.id), summary = entry?.value ?? null, found = orbits.get(item.id), orbit = found?.value;
@@ -83,6 +84,7 @@ export function Fleet({ orbits, live, alerts }: { orbits: ReturnType<typeof useO
               {!wide && on && open && <tr className="mc-fleet-open"><td colSpan={5}>{detail}</td></tr>}
             </Fragment>; })}</tbody>
           </table>
+          {account.known && !account.user && <p className="mc-hint mc-fleet-kept">You are not signed in, so this list is only kept in this browser. <button type="button" className="df-link" onClick={askToSignIn}>Sign in</button> to have it on any device.</p>}
         </div>
         {wide && detail && <div className="mc-panel mc-fleet-detail">{detail}</div>}
         <section className="mc-panel mc-map"><h2>Where {items.length === 1 ? "is it" : "are they"} now?</h2><p className="mc-hint">Their positions right now, on the half of the Earth where it is day and on the one where it is night. Drag the globe to turn it, or choose a satellite on it.</p>

@@ -1,23 +1,28 @@
 import { createServerClient } from '@supabase/ssr';
 import { NextRequest, NextResponse } from 'next/server';
 
+/**
+ * Where the links of our emails lead. Supabase has already checked the link by then, and its code signs in the browser that
+ * asked for the email. The answer always goes to our own page, which tells what happened (see AuthControls):
+ *  - verified: the address is confirmed and the browser is signed in.
+ *  - confirmed: the address is confirmed, but the link was opened in another browser, which has to sign in.
+ *  - recovery: signed in, to choose a new password.
+ *  - expired, retry: the link of a confirmation or of a new password is of no use any more.
+ */
 export async function GET(request: NextRequest) {
-  const requestUrl = new URL(request.url);
-  const code = requestUrl.searchParams.get('code');
-  const mode = requestUrl.searchParams.get('mode');
-  const requestedRedirectTo = requestUrl.searchParams.get('next') ?? '/';
-  const redirectTo = requestedRedirectTo.startsWith('/') ? requestedRedirectTo : '/';
-  const responseUrl = new URL(redirectTo, request.url);
-  const response = NextResponse.redirect(responseUrl);
-
+  const { searchParams } = request.nextUrl;
+  const code = searchParams.get('code');
+  const isRecovery = searchParams.get('mode') === 'recovery';
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const supabasePublishableKey = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
 
+  const goBack = (auth: string) => NextResponse.redirect(new URL(`/?auth=${auth}`, request.url));
+
   if (!code || !supabaseUrl || !supabasePublishableKey) {
-    responseUrl.searchParams.set('auth', 'error');
-    return NextResponse.redirect(responseUrl);
+    return goBack(isRecovery ? 'retry' : 'expired');
   }
 
+  const signedIn = goBack(isRecovery ? 'recovery' : 'verified');
   const supabase = createServerClient(supabaseUrl, supabasePublishableKey, {
     cookies: {
       getAll() {
@@ -25,11 +30,11 @@ export async function GET(request: NextRequest) {
       },
       setAll(cookiesToSet, headers) {
         cookiesToSet.forEach(({ name, value, options }) => {
-          response.cookies.set(name, value, options);
+          signedIn.cookies.set(name, value, options);
         });
 
         Object.entries(headers).forEach(([key, value]) => {
-          response.headers.set(key, value);
+          signedIn.headers.set(key, value);
         });
       },
     },
@@ -37,8 +42,5 @@ export async function GET(request: NextRequest) {
 
   const { error } = await supabase.auth.exchangeCodeForSession(code);
 
-  responseUrl.searchParams.set('auth', error ? 'error' : mode === 'recovery' ? 'recovery' : 'verified');
-  response.headers.set('Location', responseUrl.toString());
-
-  return response;
+  return error ? goBack(isRecovery ? 'retry' : 'confirmed') : signedIn;
 }

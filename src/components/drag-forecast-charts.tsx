@@ -118,11 +118,11 @@ export function oddMonths(months: readonly FitMonth[]) {
   return new Set(months.filter(month => Math.abs(month.measured - month.modelled) > 0.12 * usual && !(month.measured > month.modelled / 2 && month.measured < month.modelled * 2)));
 }
 type HistoryRow = { day: number; altitudeKm: number | null; f107: number; model: number | null; measured: number | null; odd: number | null; month: FitMonth | null };
-/** Altitude, loss and solar activity on the same days, so that the three panels share their cursor. */
+/** Altitude, its change and solar activity on the same days, so that the panels share their cursor. What is lost goes down. */
 function historyRows(past: Past, months: readonly FitMonth[]): HistoryRow[] {
   const odd = oddMonths(months), centre = (month: FitMonth) => month.start / DAY_MS + 15;
   const rows: HistoryRow[] = past.points.map(point => ({ ...point, model: null, measured: null, odd: null, month: null }));
-  for (const month of months) rows.push({ day: centre(month), altitudeKm: null, f107: NaN, model: month.modelled, measured: odd.has(month) ? null : month.measured, odd: odd.has(month) ? month.measured : null, month });
+  for (const month of months) rows.push({ day: centre(month), altitudeKm: null, f107: NaN, model: -month.modelled, measured: odd.has(month) ? null : -month.measured, odd: odd.has(month) ? -month.measured : null, month });
   rows.sort((a, b) => a.day - b.day);
   // Each kind of row takes what it lacks from its neighbours of the other kind. Months more than 45 days apart are not joined.
   let k = 0, m = 0;
@@ -135,38 +135,41 @@ function historyRows(past: Past, months: readonly FitMonth[]): HistoryRow[] {
     const c = months[m], d = months[Math.min(m + 1, months.length - 1)];
     if (!c || row.day < centre(c) || row.day > centre(d) || centre(d) - centre(c) > 45) continue;
     const v = (row.day - centre(c)) / (centre(d) - centre(c) || 1);
-    row.model = blend(c.modelled, d.modelled, v); row.month = v < 0.5 ? c : d;
+    row.model = -blend(c.modelled, d.modelled, v); row.month = v < 0.5 ? c : d;
   }
   return rows;
 }
-export function HistoryChart({ past, months }: { past: Past; months: readonly FitMonth[] }) {
+/** The Sun above and what it does to the altitude below, on the same dates. The altitude itself is left out where another chart already shows it. */
+export function HistoryChart({ past, months, altitude: whole = true }: { past: Past; months: readonly FitMonth[]; altitude?: boolean }) {
   const data = historyRows(past, months), from = past.first.day, to = past.last.day, odd = oddMonths(months), kept = months.filter(month => !odd.has(month));
   const altitudes = [past.last.altitudeKm, ...data.flatMap(row => row.altitudeKm ?? [])], low = Math.min(...altitudes), high = Math.max(...altitudes), middle = (low + high) / 2, half = Math.max(5, (high - low) / 2);
-  const fluxes = past.points.map(point => point.f107), losses = kept.flatMap(month => [month.measured, month.modelled]), top = Math.max(...losses), bottom = Math.min(...losses);
+  const fluxes = past.points.map(point => point.f107), losses = kept.flatMap(month => [month.measured, month.modelled]), most = Math.max(...losses), least = Math.min(...losses);
   const dot = months.length > 200 ? 1.8 : months.length > 110 ? 2.3 : 3, compared = [past.quiet, past.active].filter((year): year is YearLoss => year !== null);
   const shade = compared.map(({ year }) => <ReferenceArea key={year} x1={Date.UTC(year, 0, 1) / DAY_MS} x2={Date.UTC(year + 1, 0, 1) / DAY_MS} fill="var(--foreground)" fillOpacity={.07} stroke="none" ifOverflow="hidden"/>);
-  const sync = { data, syncId: "df-history", syncMethod: "value" as const }, title = (row: HistoryRow) => monthYear(row.day);
+  const sync = { data, syncId: "df-history", syncMethod: "value" as const }, title = (row: HistoryRow) => monthYear(row.day), signed = (value: number) => tidy(value, 4).replace("-", "−"), change = (loss: number) => `${loss > 0 ? "−" : loss < 0 ? "+" : ""}${tidy(Math.abs(loss))} m a day`;
   return <div className="df-stack">
-    <p className="df-axis">Mean altitude (km)</p>
-    <Plot size={150} label={`Mean altitude since ${monthYear(from)}, now ${altitude(past.last.altitudeKm)}`}><ComposedChart {...sync} margin={margin}>{fullGrid}{shade}{timeAxis(from, to, false)}
-      <YAxis {...axis} {...scale(middle - half, middle + half, 3)} width={46}/>
-      <Tooltip cursor={cursor} content={<Tip<HistoryRow> title={title} rows={r => r.altitudeKm === null ? [] : [{ label: "Altitude", value: `${r.altitudeKm.toFixed(high - low < 20 ? 1 : 0)} km` }]}/>}/>
-      <Line dataKey="altitudeKm" stroke="var(--df-ink)" strokeWidth={1.75} dot={false} activeDot={false} isAnimationActive={false}/>
-      <ReferenceDot x={to} y={past.last.altitudeKm} r={3.5} fill="var(--df-ink)" stroke="var(--card)" strokeWidth={1.5}/>
-    </ComposedChart></Plot>
-    {months.length > 0 && <><p className="df-axis">Altitude lost to drag, average of each month (m a day)</p>
-      <Plot size={170} label="Altitude lost to drag each month, measured and with the model"><ComposedChart {...sync} margin={margin}>{fullGrid}{shade}{timeAxis(from, to, false)}
-        <YAxis {...axis} {...scale(bottom < -0.1 * top ? bottom : 0, top, 3)} width={46} tickFormatter={v => tidy(v, 4)} allowDataOverflow/>
-        <Tooltip cursor={cursor} content={<Tip<HistoryRow> title={r => r.month ? monthYear(r.month.start / DAY_MS + 15) : title(r)} rows={r => r.month ? [{ label: "Measured", value: `${tidy(r.month.measured)} m a day` }, { label: "Model", value: `${tidy(r.month.modelled)} m a day` }] : []}/>}/>
-        <Line dataKey="measured" stroke="var(--df-ink)" strokeWidth={0} dot={{ r: dot, fill: "var(--df-ink)", strokeWidth: 0 }} activeDot={false} isAnimationActive={false}/>
-        <Line dataKey="odd" stroke="var(--df-ink)" strokeWidth={0} dot={{ r: dot, fill: "var(--card)", stroke: "var(--df-ink)", strokeWidth: 1 }} activeDot={false} isAnimationActive={false}/>
-        <Line dataKey="model" stroke="var(--df-main)" strokeWidth={1.75} dot={false} activeDot={false} isAnimationActive={false}/>
-      </ComposedChart></Plot></>}
     <p className="df-axis">Solar activity, F10.7 (about 70 when the Sun is quiet, over 200 when it is very active)</p>
-    <Plot size={136} label="Solar activity F10.7 over the same years"><ComposedChart {...sync} margin={margin}>{fullGrid}{shade}{timeAxis(from, to)}
+    <Plot size={136} label="Solar activity F10.7 over the same years"><ComposedChart {...sync} margin={margin}>{fullGrid}{shade}{timeAxis(from, to, !months.length && !whole)}
       <YAxis {...axis} {...scale(Math.min(65, ...fluxes), Math.max(...fluxes))} width={46}/>
       <Tooltip cursor={cursor} content={<Tip<HistoryRow> title={title} rows={r => [{ label: "F10.7", value: `${Math.round(r.f107)} sfu` }]}/>}/>
       <Line dataKey="f107" stroke="var(--df-input)" strokeWidth={2} dot={false} activeDot={false} isAnimationActive={false}/>
     </ComposedChart></Plot>
+    {months.length > 0 && <><p className="df-axis">Altitude change from drag, average of each month (m a day)</p>
+      <Plot size={190} label="Altitude change from drag each month, measured and with the model"><ComposedChart {...sync} margin={margin}>{fullGrid}{shade}{timeAxis(from, to, !whole)}
+        <YAxis {...axis} {...scale(-most, least < -0.1 * most ? -least : 0, 3)} width={46} tickFormatter={signed} allowDataOverflow/>
+        <Tooltip cursor={cursor} content={<Tip<HistoryRow> title={r => r.month ? monthYear(r.month.start / DAY_MS + 15) : title(r)} rows={r => r.month ? [{ label: "Measured", value: change(r.month.measured) }, { label: "Model", value: change(r.month.modelled) }] : []}/>}/>
+        <Area dataKey="model" baseValue={0} stroke="none" fill="var(--df-main)" fillOpacity={.14} isAnimationActive={false} activeDot={false}/>
+        <ReferenceLine y={0} stroke="var(--muted-foreground)"/>
+        <Line dataKey="measured" stroke="var(--df-ink)" strokeWidth={0} dot={{ r: dot, fill: "var(--df-ink)", strokeWidth: 0 }} activeDot={false} isAnimationActive={false}/>
+        <Line dataKey="odd" stroke="var(--df-ink)" strokeWidth={0} dot={{ r: dot, fill: "var(--card)", stroke: "var(--df-ink)", strokeWidth: 1 }} activeDot={false} isAnimationActive={false}/>
+        <Line dataKey="model" stroke="var(--df-main)" strokeWidth={1.75} dot={false} activeDot={false} isAnimationActive={false}/>
+      </ComposedChart></Plot></>}
+    {whole && <><p className="df-axis">Mean altitude (km)</p>
+      <Plot size={150} label={`Mean altitude since ${monthYear(from)}, now ${altitude(past.last.altitudeKm)}`}><ComposedChart {...sync} margin={margin}>{fullGrid}{shade}{timeAxis(from, to)}
+        <YAxis {...axis} {...scale(middle - half, middle + half, 3)} width={46}/>
+        <Tooltip cursor={cursor} content={<Tip<HistoryRow> title={title} rows={r => r.altitudeKm === null ? [] : [{ label: "Altitude", value: `${r.altitudeKm.toFixed(high - low < 20 ? 1 : 0)} km` }]}/>}/>
+        <Line dataKey="altitudeKm" stroke="var(--df-ink)" strokeWidth={1.75} dot={false} activeDot={false} isAnimationActive={false}/>
+        <ReferenceDot x={to} y={past.last.altitudeKm} r={3.5} fill="var(--df-ink)" stroke="var(--card)" strokeWidth={1.5}/>
+      </ComposedChart></Plot></>}
   </div>;
 }

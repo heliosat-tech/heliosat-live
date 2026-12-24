@@ -2,7 +2,8 @@
 
 import { useState } from "react";
 import { Bell, Plus, X } from "lucide-react";
-import { useSatelliteWatch, type Comparator, type EnvVariable, type Threshold } from "@/contexts/SatelliteWatchContext";
+import type { Comparator, EnvVariable, Threshold } from "@/lib/fleet";
+import { useFleet } from "@/lib/use-fleet";
 import { COMPARATORS, crosses, ENV_VARIABLE_ORDER, ENV_VARS, formatEnvValue, type LiveEnv } from "@/services/watchAlertService";
 
 /** What each reading tells, for whoever does not work with them every day. */
@@ -14,7 +15,7 @@ const MEANING: Record<EnvVariable, string> = {
 
 /** Alerts of a satellite on the live space weather. They are kept in groups, by the instrument that they protect. */
 export function FleetAlerts({ id, live }: { id: number; live: LiveEnv }) {
-  const { config, saveThreshold, removeThreshold } = useSatelliteWatch(), groups = config[id] ?? [], [adding, setAdding] = useState(false);
+  const { alerts: all, addAlert, removeAlert } = useFleet(), groups = all[id] ?? [], [adding, setAdding] = useState(false);
   const alerts = groups.flatMap(group => group.thresholds.map(threshold => ({ group, threshold })));
   return <section className="mc-alerts" aria-label="Alerts">
     <div className="mc-row"><h3>Tell me when the space weather gets rough</h3>{!adding && <button type="button" className="df-link" onClick={() => setAdding(true)}><Plus size={14}/>Add an alert</button>}</div>
@@ -22,9 +23,9 @@ export function FleetAlerts({ id, live }: { id: number; live: LiveEnv }) {
       const value = live[threshold.variable], on = value !== null && crosses(value, threshold.comparator, threshold.value), def = ENV_VARS[threshold.variable];
       return <li key={threshold.id} className={on ? "is-on" : ""}><Bell size={15} aria-hidden="true"/><span><b>{def.label} {COMPARATORS[threshold.comparator]} {threshold.value}{def.unit && ` ${def.unit}`}</b>
         <small>{on ? "Active. " : ""}Now {value === null ? "without data" : formatEnvValue(threshold.variable, value)}{/^(Instrument \d+|Alerts)$/.test(group.name) ? "" : ` · ${group.name}`}</small></span>
-        <button type="button" aria-label={`Remove the alert on ${def.label}`} onClick={() => removeThreshold(String(id), group.id, threshold.id)}><X size={15}/></button></li>;
+        <button type="button" aria-label={`Remove the alert on ${def.label}`} onClick={() => removeAlert(id, group.id, threshold.id)}><X size={15}/></button></li>;
     })}</ul> : !adding && <p className="mc-hint">There are none yet. You could add one for when the Kp index reaches 5, which is when a storm begins.</p>}
-    {adding && <AlertForm live={live} onSave={threshold => { saveThreshold(String(id), threshold); setAdding(false); }} onCancel={() => setAdding(false)}/>}
+    {adding && <AlertForm live={live} onSave={threshold => { addAlert(id, threshold); setAdding(false); }} onCancel={() => setAdding(false)}/>}
     {alerts.length > 0 && <p className="mc-hint">Checked while this page is open. An active alert also shows at the top of every view.</p>}
   </section>;
 }

@@ -58,6 +58,8 @@ function useStore<T>(store: ReturnType<typeof createStore<T>>, ids: readonly num
 }
 /** Present orbit of each satellite. A null value means that the public catalogue has none, once it has answered. */
 export const useOrbits = (ids: readonly number[]) => useStore(orbits, ids);
+/** The one that is on this page, without asking for it. */
+export const orbitOf = (id: number) => orbits.get().get(id)?.value ?? null;
 /** The public catalogue has answered, and it has no orbit for that satellite. */
 export const notInCatalogue = (orbit: Entry<unknown> | undefined) => !!orbit && orbit.at > 0 && orbit.value === null && !orbit.failed;
 export const useSummaries = (ids: readonly number[]) => useStore(summaries, ids);

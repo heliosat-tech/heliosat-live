@@ -128,7 +128,7 @@ export function spreadOf(values: readonly number[]): Spread {
 }
 
 /** Orbits that precess quickly see every local time within a few months. */
-const heldOrbit = (orbit: Orbit): Orbit => Math.abs(nodeDrift(orbit)) > 0.05 ? { ...orbit, nodeTimeH: null } : orbit;
+export const heldOrbit = (orbit: Orbit): Orbit => Math.abs(nodeDrift(orbit)) > 0.05 ? { ...orbit, nodeTimeH: null } : orbit;
 export const isSunSynchronous = (orbit: Orbit) => Math.abs(nodeDrift(orbit)) < 0.006;
 export const atAltitude = (orbit: Orbit, altitudeKm: number): Orbit =>
   ({ ...orbit, altitudeKm, inclinationDeg: isSunSynchronous(orbit) ? sunSynchronousInclination(altitudeKm) : orbit.inclinationDeg });

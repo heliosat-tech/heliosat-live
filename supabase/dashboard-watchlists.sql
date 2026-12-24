@@ -1,6 +1,6 @@
 -- Per-user dashboard watch-list persistence for HELIOSAT Mission Control.
--- Stores the satellites a user tracks on the map plus the instruments and thresholds they
--- declared, so they survive logout / new sessions / new devices.
+-- Stores what a user keeps (satellites, alerts and settings), so that it survives logout / new
+-- sessions / new devices. src/lib/fleet.ts reads and writes the rows.
 --
 -- Run this in the Supabase SQL editor after supabase/admin-profiles.sql (which already defines
 -- public.set_updated_at()). Re-run-safe.
@@ -24,12 +24,15 @@ $$;
 create table if not exists public.dashboard_watchlists (
   -- One row per user; the PK is the auth user id.
   user_id uuid primary key references auth.users (id) on delete cascade,
-  -- Tracked satellites: SatelliteTLE[] = [{ name, line1, line2, source }, ...]
+  -- Tracked satellites: [{ id, name, line1, line2, source, selected? }, ...]
+  -- Rows from before December 2026 have no id, and it is read from line1.
   tracked jsonb not null default '[]'::jsonb,
-  -- Instruments & thresholds: Record<satelliteKey, Instrument[]>
+  -- Alerts: Record<satelliteKey, Instrument[]>
   -- where Instrument = { id, name, thresholds: [{ id, variable, comparator, value }] }
+  -- and, under the key "settings", { zone?, forecast?, design? }, just as the page writes them.
   instruments jsonb not null default '{}'::jsonb,
   created_at timestamptz not null default now(),
+  -- Also the version of the row: a device only writes over the one that it has read.
   updated_at timestamptz not null default now()
 );
 

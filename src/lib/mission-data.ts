@@ -4,6 +4,7 @@ import type { SolarFile } from "./drag-forecast";
 import { seriesRows, type Catalogue, type CatalogueRow } from "./drag-plan";
 import { readUsual, type UsualFile } from "./drag-source";
 import type { HistoryPayload } from "./orbit-history";
+import type { StormFile } from "./orbit-record";
 import type { SatelliteSummary } from "./satellite-summary";
 import type { SolarOutlook } from "./solar-outlook";
 import type { SatelliteOrbits } from "@/services/celestrakService";
@@ -57,5 +58,9 @@ export const loadModel = () => (model ??= readModel().catch(error => { model = n
 let names: Promise<CatalogueRow[]> | null = null;
 export const loadNames = () => names ??= Promise.all([getJson<Catalogue>("/research/drag/satellites.json"), loadModel()])
   .then(([catalogue, { usual }]) => [...catalogue.rows, ...seriesRows(usual.kinds.values())]).catch(error => { names = null; throw error; });
+
+/** Every day with a strong storm since the first satellites. */
+let storms: Promise<StormFile> | null = null;
+export const loadStorms = () => storms ??= getJson<StormFile>("/research/drag/storms.json").catch(error => { storms = null; throw error; });
 
 export const getSolar = () => getJson<SolarOutlook>("/api/solar-outlook", 25_000).catch(() => null);

@@ -1,8 +1,8 @@
 "use client";
 
 import { Check, Plus } from "lucide-react";
-import { useFleet } from "@/contexts/FleetContext";
 import type { FleetItem } from "@/lib/fleet";
+import { useFleet } from "@/lib/use-fleet";
 
 /** Says that a satellite is on the list, or offers to add it. */
 export function FollowButton({ item }: { item: FleetItem }) {
