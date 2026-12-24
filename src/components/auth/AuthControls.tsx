@@ -32,17 +32,17 @@ type AuthProfile = {
 const AUTH_OVERLAY_Z_INDEX = 2147483647;
 
 const modalTitles: Record<AuthMode, string> = {
-  login: 'Iniciar sesion',
-  signup: 'Crear cuenta',
-  forgot: 'Recuperar contrasena',
-  update: 'Nueva contrasena',
+  login: 'Sign in',
+  signup: 'Create account',
+  forgot: 'Reset password',
+  update: 'New password',
 };
 
 const modalSubtitles: Record<AuthMode, string> = {
-  login: 'Accede a HelioSat Mission Control.',
-  signup: 'Crea tu cuenta y confirma el correo.',
-  forgot: 'Te enviaremos un enlace seguro por email.',
-  update: 'Define una contrasena nueva para tu cuenta.',
+  login: 'Access HelioSat Mission Control.',
+  signup: 'Create an account and verify your email address.',
+  forgot: 'We will email you a secure link.',
+  update: 'Choose a new password for your account.',
 };
 
 function getAuthRedirectUrl(mode?: 'recovery') {
@@ -59,15 +59,15 @@ function getFriendlyAuthError(message: string) {
   const normalizedMessage = message.toLowerCase();
 
   if (normalizedMessage.includes('email not confirmed')) {
-    return 'Confirma tu correo antes de iniciar sesion.';
+    return 'Verify your email address before signing in.';
   }
 
   if (normalizedMessage.includes('invalid login credentials')) {
-    return 'Email o contrasena incorrectos.';
+    return 'Incorrect email or password.';
   }
 
   if (normalizedMessage.includes('password')) {
-    return 'La contrasena no cumple los requisitos.';
+    return 'Your password does not meet the requirements.';
   }
 
   return message;
@@ -150,7 +150,7 @@ export function AuthControls() {
       window.history.replaceState(null, '', window.location.pathname);
       queueMicrotask(() => {
         if (isMounted) {
-          setMessage('Correo verificado. Sesion iniciada.');
+          setMessage('Email verified. You are signed in.');
         }
       });
     } else if (authResult === 'recovery') {
@@ -159,7 +159,7 @@ export function AuthControls() {
         if (isMounted) {
           setMode('update');
           setPassword('');
-          setMessage('Introduce tu nueva contrasena.');
+          setMessage('Enter your new password.');
           setError(null);
           setIsOpen(true);
         }
@@ -168,7 +168,7 @@ export function AuthControls() {
       window.history.replaceState(null, '', window.location.pathname);
       queueMicrotask(() => {
         if (isMounted) {
-          setError('No se pudo completar la verificacion del correo.');
+          setError('Email verification failed.');
           setIsOpen(true);
         }
       });
@@ -211,7 +211,7 @@ export function AuthControls() {
     event.preventDefault();
 
     if (!supabase) {
-      setError('Faltan las variables NEXT_PUBLIC_SUPABASE_URL y NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY.');
+      setError('Sign-in is unavailable on this installation.');
       return;
     }
 
@@ -233,10 +233,10 @@ export function AuthControls() {
         setError(getFriendlyAuthError(signUpError.message));
       } else if (data.session) {
         setUser(await buildAuthUserState(data.user ?? null));
-        setMessage('Cuenta creada. Sesion iniciada.');
+        setMessage('Account created. You are signed in.');
         setIsOpen(false);
       } else {
-        setMessage('Revisa tu correo para confirmar la cuenta.');
+        setMessage('Check your email to confirm your account.');
       }
     } else if (mode === 'forgot') {
       const { error: resetError } = await supabase.auth.resetPasswordForEmail(normalizedEmail, {
@@ -246,7 +246,7 @@ export function AuthControls() {
       if (resetError) {
         setError(getFriendlyAuthError(resetError.message));
       } else {
-        setMessage('Te hemos enviado un enlace para cambiar la contrasena.');
+        setMessage('Check your inbox for a password reset link.');
       }
     } else if (mode === 'update') {
       const { error: updateError } = await supabase.auth.updateUser({
@@ -256,7 +256,7 @@ export function AuthControls() {
       if (updateError) {
         setError(getFriendlyAuthError(updateError.message));
       } else {
-        setMessage('Contrasena actualizada.');
+        setMessage('Password updated.');
         setPassword('');
         setIsOpen(false);
       }
@@ -270,7 +270,7 @@ export function AuthControls() {
         setError(getFriendlyAuthError(signInError.message));
       } else {
         setUser(await buildAuthUserState(data.user ?? null));
-        setMessage('Sesion iniciada.');
+        setMessage('Signed in.');
         setIsOpen(false);
       }
     }
@@ -299,7 +299,7 @@ export function AuthControls() {
     if (resendError) {
       setError(getFriendlyAuthError(resendError.message));
     } else {
-      setMessage('Correo de verificacion reenviado.');
+      setMessage('Verification email sent.');
     }
   };
 
@@ -319,14 +319,14 @@ export function AuthControls() {
   const shouldShowPassword = mode === 'login' || mode === 'signup' || mode === 'update';
   const shouldShowEmail = mode !== 'update';
   const submitLabel = isSubmitting
-    ? 'Procesando...'
+    ? 'Working…'
     : mode === 'signup'
-      ? 'Crear cuenta'
+      ? 'Create account'
       : mode === 'forgot'
-        ? 'Enviar enlace'
+        ? 'Send link'
         : mode === 'update'
-          ? 'Actualizar contrasena'
-          : 'Iniciar sesion';
+          ? 'Update password'
+          : 'Sign in';
   const SubmitIcon =
     mode === 'signup' ? UserPlus : mode === 'forgot' || mode === 'update' ? KeyRound : LogIn;
 
@@ -334,7 +334,7 @@ export function AuthControls() {
     isOpen && typeof document !== 'undefined'
       ? createPortal(
           <div
-            className="fixed inset-0 grid place-items-center bg-slate-950/85 p-4 backdrop-blur-md sm:p-8"
+            className="mc-modal fixed inset-0 grid place-items-center bg-slate-950/85 p-4 backdrop-blur-md sm:p-8"
             style={{ zIndex: AUTH_OVERLAY_Z_INDEX }}
             role="dialog"
             aria-modal="true"
@@ -343,10 +343,10 @@ export function AuthControls() {
             <button
               type="button"
               className="absolute inset-0 cursor-default"
-              aria-label="Cerrar"
+              aria-label="Close"
               onClick={closeModal}
             />
-            <div className="relative w-full max-w-2xl overflow-hidden rounded-lg border border-slate-700 bg-slate-950 shadow-2xl shadow-cyan-950/30">
+            <div className="relative w-full max-w-lg overflow-hidden rounded-xl border border-slate-700 bg-slate-900 shadow-2xl">
               <div className="flex max-h-[min(760px,calc(100dvh-3rem))] flex-col overflow-y-auto">
                 <div className="flex items-start justify-between gap-6 border-b border-slate-800 px-6 py-5 sm:px-8">
                   <div>
@@ -362,7 +362,7 @@ export function AuthControls() {
                     type="button"
                     onClick={closeModal}
                     className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-full border border-slate-700 text-slate-400 transition hover:border-slate-500 hover:text-slate-100"
-                    aria-label="Cerrar"
+                    aria-label="Close"
                   >
                     <X className="h-4 w-4" aria-hidden="true" />
                   </button>
@@ -393,7 +393,7 @@ export function AuthControls() {
                         }`}
                       >
                         <UserPlus className="h-4 w-4" aria-hidden="true" />
-                        <span>Registro</span>
+                        <span>Sign up</span>
                       </button>
                       <button
                         type="button"
@@ -405,7 +405,7 @@ export function AuthControls() {
                         }`}
                       >
                         <KeyRound className="h-4 w-4" aria-hidden="true" />
-                        <span>Recuperar</span>
+                        <span>Reset</span>
                       </button>
                     </div>
                   )}
@@ -423,7 +423,7 @@ export function AuthControls() {
                           required
                           autoComplete="email"
                           className="h-12 w-full rounded-md border border-slate-700 bg-slate-900 px-4 text-base text-slate-100 outline-none transition placeholder:text-slate-600 focus:border-cyan-400"
-                          placeholder="tu@email.com"
+                          placeholder="you@example.com"
                         />
                       </label>
                     )}
@@ -434,7 +434,7 @@ export function AuthControls() {
                           htmlFor="auth-password"
                           className="mb-2 block text-xs font-medium uppercase tracking-[0.16em] text-slate-500"
                         >
-                          Contrasena
+                          Password
                         </label>
                         <div className="relative">
                           <input
@@ -446,12 +446,12 @@ export function AuthControls() {
                             minLength={6}
                             autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
                             className="h-12 w-full rounded-md border border-slate-700 bg-slate-900 px-4 pr-14 text-base text-slate-100 outline-none transition placeholder:text-slate-600 focus:border-cyan-400"
-                            placeholder="Minimo 6 caracteres"
+                            placeholder="At least 6 characters"
                           />
                           <button
                             type="button"
                             onClick={() => setIsPasswordVisible((currentValue) => !currentValue)}
-                            aria-label={isPasswordVisible ? 'Ocultar contrasena' : 'Mostrar contrasena'}
+                            aria-label={isPasswordVisible ? 'Hide password' : 'Show password'}
                             aria-pressed={isPasswordVisible}
                             className="absolute right-2 top-1/2 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-md text-slate-400 transition hover:bg-slate-800 hover:text-cyan-100"
                           >
@@ -493,7 +493,7 @@ export function AuthControls() {
                         onClick={() => openModal('forgot')}
                         className="h-10 w-full text-sm text-slate-400 transition hover:text-cyan-100"
                       >
-                        He olvidado la contrasena
+                        Forgot password?
                       </button>
                     )}
 
@@ -504,7 +504,7 @@ export function AuthControls() {
                         disabled={isSubmitting}
                         className="h-10 w-full rounded-md border border-slate-700 text-sm text-slate-300 transition hover:border-cyan-400/40 hover:text-cyan-100 disabled:cursor-not-allowed disabled:text-slate-600"
                       >
-                        Reenviar verificacion
+                        Resend verification
                       </button>
                     )}
                   </form>
@@ -524,7 +524,7 @@ export function AuthControls() {
             type="button"
             onClick={() => setIsProfileMenuOpen((currentValue) => !currentValue)}
             className="flex h-11 items-center gap-2 rounded-full border border-cyan-400/30 bg-cyan-400/10 px-3 text-cyan-100 transition hover:border-cyan-300/60 hover:bg-cyan-400/15"
-            aria-label="Abrir perfil"
+            aria-label="Open profile"
             aria-expanded={isProfileMenuOpen}
           >
             <span className="flex h-7 w-7 items-center justify-center rounded-full bg-cyan-300 text-sm font-bold text-slate-950">
@@ -545,13 +545,13 @@ export function AuthControls() {
                 <div className="min-w-0">
                   <div className="text-sm font-semibold text-slate-100">Perfil</div>
                   <div className="truncate text-xs text-slate-400" title={user.email ?? undefined}>
-                    {user.email ?? 'Usuario autenticado'}
+                    {user.email ?? 'Signed in'}
                   </div>
                 </div>
               </div>
 
               <div className="mb-4 rounded-md border border-emerald-400/20 bg-emerald-400/10 px-3 py-2 text-xs text-emerald-100">
-                Sesion activa
+                Signed in
               </div>
 
               <div className="grid gap-2">
@@ -585,7 +585,7 @@ export function AuthControls() {
                   className="flex h-10 items-center gap-2 rounded-md border border-slate-700 px-3 text-sm text-slate-200 transition hover:border-cyan-400/40 hover:text-cyan-100"
                 >
                   <KeyRound className="h-4 w-4" aria-hidden="true" />
-                  <span>Cambiar contrasena</span>
+                  <span>Change password</span>
                 </button>
                 <button
                   type="button"
@@ -593,7 +593,7 @@ export function AuthControls() {
                   className="flex h-10 items-center gap-2 rounded-md border border-red-400/30 bg-red-500/10 px-3 text-sm text-red-100 transition hover:border-red-300/60"
                 >
                   <LogOut className="h-4 w-4" aria-hidden="true" />
-                  <span>Cerrar sesion</span>
+                  <span>Sign out</span>
                 </button>
               </div>
             </div>
@@ -606,7 +606,7 @@ export function AuthControls() {
           className="flex h-10 items-center gap-2 rounded-full border border-cyan-400/30 bg-cyan-400/10 px-4 text-sm font-medium text-cyan-100 transition hover:border-cyan-300/60 hover:bg-cyan-400/15"
         >
           <LogIn className="h-4 w-4" aria-hidden="true" />
-          <span>Entrar</span>
+          <span>Sign in</span>
         </button>
       )}
       {modal}

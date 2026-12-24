@@ -5,6 +5,8 @@ import { RotateCw, TriangleAlert } from 'lucide-react';
 import { feature } from 'topojson-client';
 import type { GlobeMethods, GlobeProps } from 'react-globe.gl';
 import type { GeometryObject, Topology } from 'topojson-specification';
+import { densityColor, sampleLogDensity } from '@/lib/earth-density';
+import type { DensityLayer } from './DensityLayer';
 import type { SatelliteTLE } from '@/services/celestrakService';
 import type { PropagatedSatelliteData } from '@/services/satellitePropagationService';
 import { getSubsolarPoint, normalizeLongitude } from '@/services/solarPositionService';
@@ -24,8 +26,8 @@ const AXIAL_DRAG_SENSITIVITY = 0.008;
 // texture/geography as the presentation rotates. three-globe internally rotates the base
 // Earth mesh -90deg around Y to put Greenwich on its geographic +Z axis; compensate for that
 // when passing the subsolar longitude into the shader.
-const DAY_TEXTURE_URL = 'https://unpkg.com/three-globe/example/img/earth-blue-marble.jpg';
-const NIGHT_TEXTURE_URL = 'https://unpkg.com/three-globe/example/img/earth-night.jpg';
+const DAY_TEXTURE_URL = '/earth/earth-blue-marble.jpg';
+const NIGHT_TEXTURE_URL = '/earth/earth-night.jpg';
 const THREE_GLOBE_MESH_LONGITUDE_OFFSET_DEG = 90;
 
 const DAY_NIGHT_VERTEX_SHADER = `
@@ -43,6 +45,8 @@ const DAY_NIGHT_FRAGMENT_SHADER = `
   uniform sampler2D dayTexture;
   uniform sampler2D nightTexture;
   uniform vec2 sunPosition;
+  uniform bool showDensity;
+  uniform sampler2D densityTexture;
   varying vec3 vLocalNormal;
   varying vec2 vUv;
 
@@ -62,6 +66,11 @@ const DAY_NIGHT_FRAGMENT_SHADER = `
     vec4 nightColor = texture2D(nightTexture, vUv);
     float blendFactor = smoothstep(-0.12, 0.12, intensity);
     gl_FragColor = mix(nightColor, dayColor, blendFactor);
+    if (showDensity) {
+      // The texture samples include both poles and both copies of the date line.
+      vec2 uv = (vUv * vec2(180., 90.) + 0.5) / vec2(181., 91.);
+      gl_FragColor.rgb = mix(gl_FragColor.rgb, texture2D(densityTexture, uv).rgb, 0.72);
+    }
   }
 `;
 
@@ -123,6 +132,7 @@ interface OrbitPath { coords: OrbitPathPoint[]; isSelected: boolean }
 type WorldAtlasTopology = Topology<{ countries: GeometryObject }>;
 
 interface GlobeViewProps {
+  density?: DensityLayer | null;
   tles: SatelliteTLE[];
   propagatedSatellites: PropagatedSatelliteData[];
   orbitPaths: OrbitPath[];
@@ -148,10 +158,36 @@ const GlobeUnavailable: React.FC<{ message: string; showCount: string }> = ({ me
   </div>
 );
 
+// Same geographic UVs as the day texture. The 2° display raster interpolates
+// a 10° model grid in log space. DataTexture starts at the southern pole.
+function bindDensity(globeMaterial: THREE.ShaderMaterial, density: DensityLayer) {
+  const pixels = new Uint8Array(181 * 91 * 4);
+  for (let j = 0; j <= 90; j++) {
+    for (let i = 0; i <= 180; i++) {
+      const sample = sampleLogDensity(density.grid, j*2 - 90, i*2 - 180, density.altitude);
+      if (sample == null) return;
+      const color = densityColor(sample, ...density.domain);
+      pixels.set([...color, 255], (j * 181 + i) * 4);
+    }
+  }
+  const texture = new THREE.DataTexture(pixels, 181, 91);
+  texture.magFilter = texture.minFilter = THREE.LinearFilter;
+  texture.needsUpdate = true;
+  const { densityTexture, showDensity } = globeMaterial.uniforms;
+  densityTexture.value = texture;
+  showDensity.value = true;
+  return () => {
+    showDensity.value = false;
+    densityTexture.value = null;
+    texture.dispose();
+  };
+}
+
 export const GlobeView: React.FC<GlobeViewProps> = ({
   tles,
   propagatedSatellites,
   orbitPaths = [],
+  density,
   showCount,
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -170,6 +206,8 @@ export const GlobeView: React.FC<GlobeViewProps> = ({
       uniforms: {
         dayTexture: { value: loader.load(DAY_TEXTURE_URL) },
         nightTexture: { value: loader.load(NIGHT_TEXTURE_URL) },
+        densityTexture: { value: null },
+        showDensity: { value: false },
         sunPosition: { value: new THREE.Vector2() },
       },
       vertexShader: DAY_NIGHT_VERTEX_SHADER,
@@ -224,6 +262,10 @@ export const GlobeView: React.FC<GlobeViewProps> = ({
       })
       .catch(() => setWorldError('Country borders unavailable'));
   }, []);
+
+  useEffect(() => {
+    if (globeMaterial && density) return bindDensity(globeMaterial, density);
+  }, [density, globeMaterial]);
 
   // Keep the lit hemisphere on the real subsolar point, refreshed each minute.
   useEffect(() => {
@@ -536,21 +578,21 @@ export const GlobeView: React.FC<GlobeViewProps> = ({
           type="button"
           onClick={() => setAxialMode(mode => (mode === 'tilted' ? 'off' : 'tilted'))}
           aria-pressed={axialMode === 'tilted'}
-          title="Inclina la Tierra a su oblicuidad real (23.44°) y fija el eje: arrastra para girarla solo sobre ese eje. Vuelve a pulsar para rotación libre."
+          title="Lock rotation to Earth’s 23.44° axis. Select again for free rotation."
           className={`flex items-center gap-1.5 rounded border px-2 py-1 font-mono text-[10px] uppercase tracking-widest transition-colors ${axialMode === 'tilted' ? 'border-cyan-400/50 bg-cyan-400/15 text-cyan-200' : 'border-slate-700/60 bg-slate-900/80 text-slate-400 hover:border-slate-600/70 hover:text-slate-200'}`}
         >
           <RotateCw className={`h-3 w-3 ${axialMode === 'tilted' ? 'text-cyan-300' : ''}`} aria-hidden="true" />
-          Eje 23.4°
+          Tilt 23.4°
         </button>
         <button
           type="button"
           onClick={() => setAxialMode(mode => (mode === 'vertical' ? 'off' : 'vertical'))}
           aria-pressed={axialMode === 'vertical'}
-          title="Eje vertical (0°): encara la cara diurna con el terminador perfectamente vertical. Arrastra para girarla sobre el eje vertical. Vuelve a pulsar para rotación libre."
+          title="Lock rotation to the vertical axis. Select again for free rotation."
           className={`flex items-center gap-1.5 rounded border px-2 py-1 font-mono text-[10px] uppercase tracking-widest transition-colors ${axialMode === 'vertical' ? 'border-cyan-400/50 bg-cyan-400/15 text-cyan-200' : 'border-slate-700/60 bg-slate-900/80 text-slate-400 hover:border-slate-600/70 hover:text-slate-200'}`}
         >
           <RotateCw className={`h-3 w-3 ${axialMode === 'vertical' ? 'text-cyan-300' : ''}`} aria-hidden="true" />
-          Eje 0°
+          Tilt 0°
         </button>
       </div>
 

@@ -14,6 +14,7 @@ export type { SourceStatus } from './sourceStatus';
 
 interface TopStatusBarProps {
   sources: SourceStatus[];
+  children?: React.ReactNode;
 }
 
 const TIME_ZONES: { id: string; label: string; tz?: string }[] = [
@@ -84,7 +85,7 @@ const ClockMenu: React.FC<{ now: Date | null; tzId: string; onSelect: (id: strin
       </button>
 
       {open && (
-        <div className="absolute left-0 top-full z-[120] mt-2 w-48 rounded-md border border-slate-700 bg-slate-950 p-1 shadow-xl">
+        <div className="absolute right-0 top-full z-[120] mt-2 w-48 rounded-md border border-slate-700 bg-slate-950 p-1 shadow-xl">
           <div className="px-2 py-1.5 font-mono text-[10px] uppercase tracking-widest text-slate-500">
             {now ? formatDate(now, tzId) : '----'} · zone
           </div>
@@ -111,7 +112,7 @@ const SourcesMenu: React.FC<{ sources: SourceStatus[]; tzId: string }> = ({ sour
   const overallDot = summary.tone === 'offline'
     ? 'bg-red-500'
     : summary.tone === 'connected'
-      ? 'bg-cyan-400'
+      ? 'bg-emerald-400'
       : 'bg-amber-400';
 
   return (
@@ -123,7 +124,7 @@ const SourcesMenu: React.FC<{ sources: SourceStatus[]; tzId: string }> = ({ sour
         aria-expanded={open}
       >
         <span className={`h-2 w-2 rounded-full ${overallDot} ${summary.tone === 'connected' || summary.tone === 'checking' ? 'animate-pulse' : ''}`} />
-        <span className="text-slate-300">Data sources</span>
+        <span className="text-slate-300">Sources</span>
         <span className="font-mono text-[10px] text-slate-500" aria-live="polite">
           {summary.availableCount}/{summary.totalCount}
         </span>
@@ -140,7 +141,7 @@ const SourcesMenu: React.FC<{ sources: SourceStatus[]; tzId: string }> = ({ sour
             const dotColor = offline
               ? 'bg-red-500/70'
               : source.status === 'connected'
-                ? 'bg-cyan-400'
+                ? 'bg-emerald-400'
                 : 'bg-amber-400';
             const labelColor = offline
               ? 'text-red-400/80'
@@ -175,7 +176,7 @@ const SourcesMenu: React.FC<{ sources: SourceStatus[]; tzId: string }> = ({ sour
   );
 };
 
-export const TopStatusBar: React.FC<TopStatusBarProps> = ({ sources }) => {
+export const TopStatusBar: React.FC<TopStatusBarProps> = ({ sources, children }) => {
   // now stays null until mount so SSR and first client render agree (no clock hydration mismatch).
   const [now, setNow] = useState<Date | null>(null);
   const [tzId, setTzId] = useState('UTC');
@@ -207,27 +208,16 @@ export const TopStatusBar: React.FC<TopStatusBarProps> = ({ sources }) => {
   };
 
   return (
-    <header className="sticky top-3 z-[100] flex shrink-0 items-center justify-between gap-4 overflow-visible rounded-lg border border-slate-700/50 bg-slate-900/75 px-4 py-3 shadow-lg backdrop-blur-md xl:top-0 xl:px-6">
-      <div className="flex items-center gap-3">
-        <span className="h-2 w-2 flex-shrink-0 animate-pulse rounded-full bg-cyan-400" />
-        {/* HelioSat logo — mix-blend lighten inverts the white background against the dark shell */}
-        <img
-          src="/heliosat-logo.jpeg"
-          alt="HelioSat Technologies"
-          className="h-9 w-auto object-contain"
-          style={{ mixBlendMode: 'lighten', filter: 'brightness(1.05) contrast(1.1)' }}
-        />
-        <span className="ml-1 border-l border-slate-700 pl-3 font-mono text-[10px] uppercase tracking-[0.25em] text-slate-400">
-          Mission Control
-        </span>
-      </div>
-
-      <div className="flex min-w-0 items-center gap-3">
-        <ClockMenu now={now} tzId={tzId} onSelect={selectTz} />
-        <SourcesMenu sources={sources} tzId={tzId} />
-        <div className="relative z-[110] flex shrink-0 items-center gap-3 border-l border-slate-700 pl-3">
-          <AdminIndicator />
-          <AuthControls />
+    <header className="mc-header">
+      <div className="mc-bar">
+        {children}
+        <div className="mc-tools">
+          <ClockMenu now={now} tzId={tzId} onSelect={selectTz} />
+          <SourcesMenu sources={sources} tzId={tzId} />
+          <div className="mc-account">
+            <AdminIndicator />
+            <AuthControls />
+          </div>
         </div>
       </div>
     </header>

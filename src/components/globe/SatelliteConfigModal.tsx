@@ -107,7 +107,7 @@ export const SatelliteConfigModal: React.FC = () => {
 
   const modal = (
     <div
-      className="flex items-center justify-center bg-slate-950/90 px-4 py-4 backdrop-blur-sm"
+      className="mc-modal flex items-center justify-center bg-slate-950/90 px-4 py-4 backdrop-blur-sm"
       style={{ position: 'fixed', inset: 0, zIndex: 2147483647 }}
       role="dialog"
       aria-modal="true"
@@ -148,7 +148,7 @@ export const SatelliteConfigModal: React.FC = () => {
           </header>
 
           <div
-            className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_340px] overflow-hidden"
+            className="mc-catalog grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_340px] overflow-hidden"
             style={{ minHeight: 0 }}
           >
             <section className="flex min-w-0 flex-col overflow-hidden border-r border-slate-800" style={{ minHeight: 0 }}>
@@ -178,7 +178,7 @@ export const SatelliteConfigModal: React.FC = () => {
                       ref={searchRef}
                       value={search}
                       onChange={event => setSearch(event.target.value)}
-                      placeholder="ISS, NOAA, GOES..."
+                      placeholder="Name or NORAD ID"
                       className="h-9 w-full rounded border border-slate-700 bg-slate-950 py-1 pl-8 pr-3 text-[11px] font-mono text-slate-200 outline-none placeholder:text-slate-600 focus:border-cyan-500/60"
                     />
                   </div>
@@ -260,7 +260,7 @@ export const SatelliteConfigModal: React.FC = () => {
                                 </span>
                               )}
                             </span>
-                            <span className="mt-0.5 block truncate text-[9px] text-slate-600">{tle.source}</span>
+                            <span className="mt-0.5 block truncate text-[9px] text-slate-600">NORAD {tle.line1.slice(2, 7).trim()} · {tle.source}</span>
                           </button>
 
                           <div className="flex items-center gap-1.5">
