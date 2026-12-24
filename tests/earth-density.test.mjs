@@ -119,8 +119,8 @@ test('encloses every sampled altitude slice in a stable half-decade legend domai
 });
 
 test('formats logarithmic values as physical density and preserves unavailable values', () => {
-  assert.equal(scientificDensity(-12), '1.00e-12');
-  assert.equal(scientificDensity(Math.log10(2.345e-12)), '2.35e-12');
+  assert.equal(scientificDensity(-12), '1.0·10⁻¹²');
+  assert.equal(scientificDensity(Math.log10(2.345e-12)), '2.3·10⁻¹²');
   for (const value of [null, undefined, NaN, Infinity, -Infinity]) {
     assert.equal(scientificDensity(value), 'Unavailable');
   }

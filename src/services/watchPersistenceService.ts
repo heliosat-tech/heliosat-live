@@ -1,63 +1,31 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
-import type { SatelliteTLE } from './celestrakService';
 import type { WatchConfig } from '@/contexts/SatelliteWatchContext';
+import { fromAccount, watchById, type FleetItem, type toAccount } from '@/lib/fleet';
 
-// Read/write the per-user dashboard watch-list (tracked satellites + instruments/thresholds) in
-// Supabase. The browser client + RLS (auth.uid() = user_id) means each user only ever sees their
-// own row. See supabase/dashboard-watchlists.sql for the schema.
+// Read/write the per-user fleet (satellites + alerts) in Supabase. The browser client + RLS
+// (auth.uid() = user_id) means each user only ever sees their own row. See
+// supabase/dashboard-watchlists.sql for the schema, and lib/fleet.ts for the shape of a row.
 
 const TABLE = 'dashboard_watchlists';
 
-export interface DashboardConfig {
-  tracked: SatelliteTLE[];
-  instruments: WatchConfig;
-}
+/** What the account holds: a list, nothing yet, or an answer that could not be read. */
+export type SavedDashboard = { status: 'found'; items: FleetItem[]; config: WatchConfig } | { status: 'empty' } | { status: 'failed' };
 
-function isTleArray(value: unknown): value is SatelliteTLE[] {
-  return Array.isArray(value) && value.every(item =>
-    item && typeof item === 'object'
-    && typeof (item as SatelliteTLE).name === 'string'
-    && typeof (item as SatelliteTLE).line1 === 'string'
-    && typeof (item as SatelliteTLE).line2 === 'string',
-  );
-}
-
-/** Load the signed-in user's saved config, or null if there is no row yet / on error. */
-export async function loadDashboardConfig(
-  supabase: SupabaseClient,
-  userId: string,
-): Promise<DashboardConfig | null> {
+export async function loadDashboardConfig(supabase: SupabaseClient, userId: string): Promise<SavedDashboard> {
   const { data, error } = await supabase
     .from(TABLE)
     .select('tracked, instruments')
     .eq('user_id', userId)
     .maybeSingle<{ tracked: unknown; instruments: unknown }>();
-
-  if (error || !data) return null;
-
-  return {
-    tracked: isTleArray(data.tracked) ? data.tracked : [],
-    instruments: data.instruments && typeof data.instruments === 'object'
-      ? (data.instruments as WatchConfig)
-      : {},
-  };
+  if (error) return { status: 'failed' };
+  if (!data) return { status: 'empty' };
+  return { status: 'found', items: fromAccount(data.tracked), config: watchById(data.instruments) };
 }
 
-/** Upsert the signed-in user's config (one row per user, keyed by user_id). */
-export async function saveDashboardConfig(
-  supabase: SupabaseClient,
-  userId: string,
-  config: DashboardConfig,
-): Promise<void> {
-  await supabase
+/** Upsert the signed-in user's row. Tells whether it was saved. */
+export async function saveDashboardConfig(supabase: SupabaseClient, userId: string, saved: ReturnType<typeof toAccount>): Promise<boolean> {
+  const { error } = await supabase
     .from(TABLE)
-    .upsert(
-      {
-        user_id: userId,
-        tracked: config.tracked,
-        instruments: config.instruments,
-        updated_at: new Date().toISOString(),
-      },
-      { onConflict: 'user_id' },
-    );
+    .upsert({ user_id: userId, ...saved, updated_at: new Date().toISOString() }, { onConflict: 'user_id' });
+  return !error;
 }

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  buildCelestrakSourceStatus,
+  buildOrbitSourceStatus,
   classifyL1SourceStatus,
   summarizeSourceStatuses,
   type SourceStatus,
@@ -13,90 +13,44 @@ const staticConnectedSources: SourceStatus[] = [
   { id: 'scales', name: 'Scales', status: 'connected', lastUpdated: '2026-07-16T10:00:00Z' },
 ];
 
-const catalog = [{
-  name: 'ISS (ZARYA)',
-  line1: '1 25544U 98067A   26197.00000000  .00000000  00000-0  00000-0 0  9999',
-  line2: '2 25544  51.6400   0.0000 0004000   0.0000   0.0000 15.50000000000000',
-  source: 'celestrak-stations',
-}];
+const read = { value: {}, at: Date.parse('2026-07-16T10:05:00Z'), busy: false, failed: false };
+const waiting = { value: null, at: 0, busy: true, failed: false };
+const failed = { value: null, at: Date.parse('2026-07-16T10:06:00Z'), busy: false, failed: true };
 
-test('a time-capped empty SSR catalog is Checking and is not counted as available', () => {
-  const tle = buildCelestrakSourceStatus({
-    isConnected: false,
-    lastUpdated: null,
-    errorMessage: 'CelesTrak slow - loading in background',
-    tles: [],
-    stale: false,
-  }, true);
-  const summary = summarizeSourceStatuses([...staticConnectedSources, tle]);
-
-  assert.equal(tle.status, 'checking');
-  assert.equal(tle.lastUpdated, null);
-  assert.deepEqual(summary, { availableCount: 3, totalCount: 4, tone: 'checking' });
+test('orbits that have not arrived yet are Checking and do not count as available', () => {
+  for (const entries of [[], [waiting], [waiting, waiting]]) {
+    const orbits = buildOrbitSourceStatus(entries);
+    assert.equal(orbits.status, 'checking');
+    assert.equal(orbits.lastUpdated, null);
+    assert.deepEqual(summarizeSourceStatuses([...staticConnectedSources, orbits]), { availableCount: 3, totalCount: 4, tone: 'checking' });
+  }
 });
 
-test('the same client reconciliation moves from Checking to Connected or Offline', () => {
-  const connected = buildCelestrakSourceStatus({
-    isConnected: true,
-    lastUpdated: '2026-07-16T10:05:00Z',
-    errorMessage: null,
-    tles: catalog,
-    stale: false,
-  }, false);
-  const offline = buildCelestrakSourceStatus({
-    isConnected: false,
-    lastUpdated: null,
-    errorMessage: 'CelesTrak unavailable',
-    tles: [],
-    stale: false,
-    error: {
-      code: 'CELESTRAK_TIMEOUT',
-      kind: 'timeout',
-      message: 'CelesTrak unavailable',
-      attemptedAtUtc: '2026-07-16T10:00:00Z',
-      attempts: 2,
-      retryable: true,
-      httpStatus: null,
-      retryAfterSeconds: null,
-      upstreamMessage: null,
-    },
-    nextRetryAtUtc: '2026-07-16T12:00:00Z',
-  }, false);
-
-  assert.equal(connected.status, 'connected');
-  assert.deepEqual(summarizeSourceStatuses([...staticConnectedSources, connected]), {
-    availableCount: 4,
-    totalCount: 4,
-    tone: 'connected',
-  });
-  assert.equal(offline.status, 'offline');
-  assert.match(offline.detail ?? '', /CELESTRAK_TIMEOUT/);
-  assert.match(offline.detail ?? '', /2026-07-16T12:00:00Z/);
-  assert.deepEqual(summarizeSourceStatuses([...staticConnectedSources, offline]), {
-    availableCount: 3,
-    totalCount: 4,
-    tone: 'offline',
-  });
+test('orbits are working as soon as some have arrived and none has failed', () => {
+  const orbits = buildOrbitSourceStatus([read, waiting]);
+  assert.equal(orbits.status, 'connected');
+  assert.equal(orbits.lastUpdated, '2026-07-16T10:05:00.000Z');
+  assert.equal(orbits.detail, null);
+  // A satellite without a public orbit is an answer too.
+  assert.equal(buildOrbitSourceStatus([{ ...read, value: null }]).status, 'connected');
+  assert.deepEqual(summarizeSourceStatuses([...staticConnectedSources, orbits]), { availableCount: 4, totalCount: 4, tone: 'connected' });
 });
 
-test('a last-good CelesTrak catalog is Cached and remains available', () => {
-  const cached = buildCelestrakSourceStatus({
-    isConnected: true,
-    lastUpdated: '2026-07-16T09:00:00Z',
-    errorMessage: null,
-    tles: catalog,
-    stale: true,
-  }, false);
-  const summary = summarizeSourceStatuses([...staticConnectedSources, cached]);
-
-  assert.equal(cached.status, 'cached');
-  assert.deepEqual(summary, { availableCount: 4, totalCount: 4, tone: 'degraded' });
+test('some orbits that cannot be read leave the source incomplete, and all of them, offline', () => {
+  const some = buildOrbitSourceStatus([read, failed]);
+  assert.equal(some.status, 'partial');
+  assert.equal(some.detail, '1 of 2 orbits could not be read.');
+  assert.equal(some.lastUpdated, '2026-07-16T10:05:00.000Z', 'the time of a failure is not news');
+  assert.equal(summarizeSourceStatuses([...staticConnectedSources, some]).tone, 'degraded');
+  const all = buildOrbitSourceStatus([failed]);
+  assert.equal(all.status, 'offline');
+  assert.deepEqual(summarizeSourceStatuses([...staticConnectedSources, all]), { availableCount: 3, totalCount: 4, tone: 'offline' });
 });
 
 test('Partial sources count as available while an Offline source controls overall severity', () => {
   const sources: SourceStatus[] = [
     { id: 'partial', name: 'Partial', status: 'partial', lastUpdated: null },
-    { id: 'cached', name: 'Cached', status: 'cached', lastUpdated: null },
+    { id: 'working', name: 'Working', status: 'connected', lastUpdated: null },
     { id: 'offline', name: 'Offline', status: 'offline', lastUpdated: null },
   ];
 

@@ -1,10 +1,9 @@
 "use client";
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import { watchById } from '@/lib/fleet';
 
-// Operator-declared watch configuration: per tracked satellite (keyed by getSatelliteKey), a list
-// of instruments, each with environment-variable thresholds. When a live value crosses a
-// threshold a satellite/instrument-specific alert fires (see watchAlertService). Persisted to
-// localStorage so an operator's instruments survive reloads.
+// The alerts of each satellite, by catalogue number: lists of thresholds on the live solar wind and Kp, grouped by the
+// instrument that they protect (see watchAlertService). Kept in localStorage and, with an account, in the database.
 
 export type Comparator = 'gt' | 'lt' | 'gte' | 'lte';
 export type EnvVariable = 'speed' | 'bz' | 'density' | 'bt' | 'kp' | 'dynamicPressure';
@@ -29,11 +28,9 @@ interface SatelliteWatchCtx {
   hydrated: boolean;
   /** Replace the whole config at once (used to hydrate from saved/remote config). */
   replaceConfig: (config: WatchConfig) => void;
-  addInstrument: (satelliteKey: string) => void;
-  renameInstrument: (satelliteKey: string, instrumentId: string, name: string) => void;
-  removeInstrument: (satelliteKey: string, instrumentId: string) => void;
-  addThreshold: (satelliteKey: string, instrumentId: string) => void;
-  updateThreshold: (satelliteKey: string, instrumentId: string, thresholdId: string, patch: Partial<Threshold>) => void;
+  /** Adds an alert to the first group of the satellite, or to a new one when it has none. */
+  saveThreshold: (satelliteKey: string, threshold: Omit<Threshold, 'id'>) => void;
+  /** Removes an alert, and its group when nothing else is left in it. */
   removeThreshold: (satelliteKey: string, instrumentId: string, thresholdId: string) => void;
 }
 
@@ -59,7 +56,7 @@ export const SatelliteWatchProvider: React.FC<{ children: React.ReactNode }> = (
     const id = window.setTimeout(() => {
       try {
         const raw = window.localStorage.getItem(STORAGE_KEY);
-        if (raw) setConfig(JSON.parse(raw) as WatchConfig);
+        if (raw) setConfig(watchById(JSON.parse(raw)));
       } catch {
         /* ignore unreadable/corrupt storage */
       }
@@ -83,82 +80,28 @@ export const SatelliteWatchProvider: React.FC<{ children: React.ReactNode }> = (
     setConfig(next);
   }, []);
 
-  const updateInstruments = useCallback(
-    (satelliteKey: string, fn: (instruments: Instrument[]) => Instrument[]) => {
-      setConfig(current => ({ ...current, [satelliteKey]: fn(current[satelliteKey] ?? []) }));
-    },
-    [],
-  );
-
-  const addInstrument = useCallback((satelliteKey: string) => {
-    updateInstruments(satelliteKey, instruments => [
-      ...instruments,
-      { id: newId(), name: `Instrument ${instruments.length + 1}`, thresholds: [] },
-    ]);
-  }, [updateInstruments]);
-
-  const renameInstrument = useCallback((satelliteKey: string, instrumentId: string, name: string) => {
-    updateInstruments(satelliteKey, instruments =>
-      instruments.map(instrument => (instrument.id === instrumentId ? { ...instrument, name } : instrument)),
-    );
-  }, [updateInstruments]);
-
-  const removeInstrument = useCallback((satelliteKey: string, instrumentId: string) => {
-    updateInstruments(satelliteKey, instruments => instruments.filter(instrument => instrument.id !== instrumentId));
-  }, [updateInstruments]);
-
-  const addThreshold = useCallback((satelliteKey: string, instrumentId: string) => {
-    updateInstruments(satelliteKey, instruments =>
-      instruments.map(instrument =>
-        instrument.id === instrumentId
-          ? { ...instrument, thresholds: [...instrument.thresholds, { id: newId(), variable: 'speed', comparator: 'gt', value: 600 }] }
-          : instrument,
-      ),
-    );
-  }, [updateInstruments]);
-
-  const updateThreshold = useCallback(
-    (satelliteKey: string, instrumentId: string, thresholdId: string, patch: Partial<Threshold>) => {
-      updateInstruments(satelliteKey, instruments =>
-        instruments.map(instrument =>
-          instrument.id === instrumentId
-            ? {
-                ...instrument,
-                thresholds: instrument.thresholds.map(threshold =>
-                  threshold.id === thresholdId ? { ...threshold, ...patch } : threshold,
-                ),
-              }
-            : instrument,
-        ),
-      );
-    },
-    [updateInstruments],
-  );
+  const saveThreshold = useCallback((satelliteKey: string, threshold: Omit<Threshold, 'id'>) => {
+    setConfig(current => {
+      const [first = { id: newId(), name: 'Alerts', thresholds: [] }, ...rest] = current[satelliteKey] ?? [];
+      return { ...current, [satelliteKey]: [{ ...first, thresholds: [...first.thresholds, { id: newId(), ...threshold }] }, ...rest] };
+    });
+  }, []);
 
   const removeThreshold = useCallback((satelliteKey: string, instrumentId: string, thresholdId: string) => {
-    updateInstruments(satelliteKey, instruments =>
-      instruments.map(instrument =>
-        instrument.id === instrumentId
-          ? { ...instrument, thresholds: instrument.thresholds.filter(threshold => threshold.id !== thresholdId) }
-          : instrument,
-      ),
-    );
-  }, [updateInstruments]);
+    setConfig(current => {
+      const groups = (current[satelliteKey] ?? []).flatMap(group => {
+        if (group.id !== instrumentId) return [group];
+        const thresholds = group.thresholds.filter(threshold => threshold.id !== thresholdId);
+        return thresholds.length ? [{ ...group, thresholds }] : [];
+      });
+      const next = { ...current, [satelliteKey]: groups };
+      if (!groups.length) delete next[satelliteKey];
+      return next;
+    });
+  }, []);
 
   return (
-    <SatelliteWatchContext.Provider
-      value={{
-        config,
-        hydrated,
-        replaceConfig,
-        addInstrument,
-        renameInstrument,
-        removeInstrument,
-        addThreshold,
-        updateThreshold,
-        removeThreshold,
-      }}
-    >
+    <SatelliteWatchContext.Provider value={{ config, hydrated, replaceConfig, saveThreshold, removeThreshold }}>
       {children}
     </SatelliteWatchContext.Provider>
   );

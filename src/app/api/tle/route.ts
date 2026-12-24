@@ -1,7 +1,9 @@
 import {
   CELESTRAK_FAILURE_COOLDOWN_SECONDS,
   CELESTRAK_TLE_GROUPS,
+  fetchSatelliteOrbits,
   fetchTleGroup,
+  MAX_SATELLITES_PER_REQUEST,
 } from '@/services/celestrakService';
 
 export const dynamic = 'force-dynamic';
@@ -16,12 +18,26 @@ function secondsUntil(value: string | null | undefined): number {
     : CELESTRAK_FAILURE_COOLDOWN_SECONDS;
 }
 
+/** `?ids=25544,41335`: the current orbit of each of those satellites. */
+async function satellites(list: string) {
+  const ids = list.split(',').map(item => item.trim()).filter(Boolean);
+  if (!ids.length || ids.length > MAX_SATELLITES_PER_REQUEST || !ids.every(id => /^[1-9]\d{0,8}$/.test(id))) {
+    return Response.json({ error: `Give up to ${MAX_SATELLITES_PER_REQUEST} catalog numbers, separated by commas.` }, { status: 400, headers: { 'Cache-Control': 'no-store' } });
+  }
+  const data = await fetchSatelliteOrbits(ids.map(Number));
+  return Response.json(data, {
+    headers: { 'Cache-Control': data.failed.length ? 'no-store' : 'public, max-age=300, s-maxage=1800, stale-while-revalidate=21600' },
+  });
+}
+
 /**
  * Same-origin CelesTrak proxy. Upstream polling is held to the official two-hour interval by
- * fetchTleGroup; this response cache is only a short browser/CDN convenience layer.
+ * the service; this response cache is only a short browser/CDN convenience layer.
  */
 export async function GET(request: Request) {
-  const requested = new URL(request.url).searchParams.get('group')?.toLowerCase() ?? 'stations';
+  const query = new URL(request.url).searchParams, list = query.get('ids');
+  if (list !== null) return satellites(list);
+  const requested = query.get('group')?.toLowerCase() ?? 'stations';
   const group = ALLOWED_GROUPS.has(requested) ? requested : 'stations';
   const data = await fetchTleGroup(group);
 

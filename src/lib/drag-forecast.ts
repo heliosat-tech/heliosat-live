@@ -3,10 +3,10 @@
  * Pure functions on top of drag-model.ts; days are counted from 1970-01-01 UTC. */
 import {
   altitudeFromRevolutions, deltaV, dragPerCoefficient, meanMotion, nodeDrift, nodeLocalTime, sunSynchronousInclination,
-  type Air, type DragTable, type Orbit,
+  type Air, type DragTable, type Orbit, type Turning,
 } from "./drag-model";
 import type { SolarOutlook } from "./solar-outlook";
-import type { HistoryPayload, LoggedManoeuvre, OrbitEvent } from "./orbit-history";
+import { isSureManoeuvre, type HistoryPayload, type LoggedManoeuvre, type OrbitEvent } from "./orbit-history";
 
 export const DAY_MS = 86_400_000;
 export const YEAR_DAYS = 365.25;
@@ -39,10 +39,13 @@ export type Sun = {
   today: number; firstDay: number; lastObserved: number; lastForecast: number;
   /** True when the coming weeks come from NOAA; false when the last solar rotation is repeated. */
   official: boolean;
+  /** Observed or forecast values. Before the daily series starts, monthly means. */
   air(day: number): Air;
   /** Past solar cycles that are replayed as possible futures, by number. */
   cycles: number[];
   future(cycle: number, day: number): Air;
+  /** The day of the past that a possible future repeats on `day`. */
+  repeated(cycle: number, day: number): number;
   /** NOAA's smoothed F10.7, or null outside its prediction. */
   predicted(day: number): number | null;
 };
@@ -92,6 +95,7 @@ export function createSun(file: SolarFile, live: SolarOutlook | null, nowMs: num
     const k = Math.max(0, Math.min(months - 2, Math.floor(place))), w = Math.max(0, Math.min(1, place - k));
     return (row[k] * (1 - w) + row[k + 1] * w) / 10;
   };
+  const past = (day: number): Air => { const f81 = record(file.monthly.f81_tenths, day); return { f107: f81, f81, ap: record(file.monthly.ap_tenths, day), doy: dayOfYear(day) + 0.5 }; };
   const cycles = [...maxima.keys()].filter(cycle => cycle !== newest).sort((a, b) => a - b);
   const quiet = file.quiet_f107, now = level(today);
   // Each past cycle starts from today's level: a strong Sun stays strong for a while.
@@ -99,12 +103,13 @@ export function createSun(file: SolarFile, live: SolarOutlook | null, nowMs: num
   const prediction = live?.prediction ?? null;
   return {
     today, firstDay, lastObserved, lastForecast, official, cycles,
-    air: day => ({ f107: at(f107, day - 1), f81: level(day), ap: at(daily, day), doy: dayOfYear(day) + 0.5 }),
+    air: day => day < firstDay + 41 ? past(day) : { f107: at(f107, day - 1), f81: level(day), ap: at(daily, day), doy: dayOfYear(day) + 0.5 },
     future: (cycle, day) => {
       const source = maxima.get(cycle)! + day - peak, weight = Math.exp(-Math.max(0, day - today) / (file.blend_years * YEAR_DAYS));
       const f81 = quiet + Math.max(0, record(file.monthly.f81_tenths, source) - quiet) * ratio.get(cycle)! ** weight;
       return { f107: f81, f81, ap: record(file.monthly.ap_tenths, source), doy: dayOfYear(day) };
     },
+    repeated: (cycle, day) => maxima.get(cycle)! + day - peak,
     predicted: day => {
       if (!prediction) return null;
       const [y, m] = prediction.start.split("-").map(Number), date = new Date(day * DAY_MS);
@@ -131,21 +136,29 @@ export const atAltitude = (orbit: Orbit, altitudeKm: number): Orbit =>
 /* ---------- Next weeks ---------- */
 
 export type OutlookDay = { day: number; f107: number; ap: number; fall: number; drop: number; low: number; high: number };
+/** It ends with the satellite: `reentry` is how many days it has left when they are fewer than the ones asked for. */
+export type Outlook = { days: OutlookDay[]; factor: number; reentry: number | null };
+/** Average loss (m a day) over the outlook, or until it re-enters. */
+export const meanLoss = ({ days, reentry }: Pick<Outlook, "days" | "reentry">) => days[days.length - 1].drop / Math.max(0.1, reentry ?? days.length);
 /** Daily altitude loss (m) from today, with a band that covers about two thirds of past cases. */
-export function outlook(table: DragTable, sun: Sun, file: SolarFile, orbit: Orbit, coefficient: number, ownSpread: number | null, days = 45): { days: OutlookDay[]; factor: number } {
+export function outlook(table: DragTable, sun: Sun, file: SolarFile, orbit: Orbit, coefficient: number, ownSpread: number | null, days = 45): Outlook {
   const checks = file.checks.outlook;
   const near = checks.reduce((best, row) => Math.abs(row.altitude_km - orbit.altitudeKm) < Math.abs(best.altitude_km - orbit.altitudeKm) ? row : best, checks[0]);
   const factor = Math.exp(Math.hypot(Math.log(1 + (ownSpread ?? file.checks.months.two_thirds_within_percent / 100)), Math.log(1 + near.two_thirds_within_percent / 100)));
-  const drift = nodeDrift(orbit), rows: OutlookDay[] = [];
-  let drop = 0;
-  for (let k = 0; k < days; k++) {
-    const day = sun.today + k, air = sun.air(day);
-    const now: Orbit = { ...orbit, altitudeKm: orbit.altitudeKm - drop / 1000, nodeTimeH: orbit.nodeTimeH === null ? null : orbit.nodeTimeH + drift * k };
-    const fall = coefficient * dragPerCoefficient(table, now, air).fall;
-    drop += fall;
-    rows.push({ day, f107: air.f107, ap: air.ap, fall, drop, low: drop / factor, high: drop * factor });
+  const drift = nodeDrift(orbit), room = Math.max(0, orbit.altitudeKm - REENTRY_KM) * 1000, rows: OutlookDay[] = [];
+  let drop = 0, reentry: number | null = null;
+  for (let k = 0; k < days && reentry === null; k++) {
+    const day = sun.today + k, air = sun.air(day), before = drop;
+    // Down low the air gets much thicker within a single day, so the day goes in steps of a few kilometres.
+    for (let left = 1; left > 1e-9 && reentry === null;) {
+      const now: Orbit = { ...orbit, altitudeKm: orbit.altitudeKm - drop / 1000, nodeTimeH: orbit.nodeTimeH === null ? null : orbit.nodeTimeH + drift * k };
+      const rate = coefficient * dragPerCoefficient(table, now, air).fall, step = Math.min(left, 2000 / rate);
+      if (drop + rate * step >= room) { reentry = k + 1 - left + (room - drop) / rate; drop = room; }
+      else { drop += rate * step; left -= step; }
+    }
+    rows.push({ day, f107: air.f107, ap: air.ap, fall: drop - before, drop, low: drop / factor, high: Math.min(room, drop * factor) });
   }
-  return { days: rows, factor };
+  return { days: rows, factor, reentry };
 }
 
 /** Days until `metres` of altitude are lost: from the outlook, then from the possible futures. */
@@ -234,17 +247,21 @@ export function freeFall(table: DragTable, sun: Sun, orbit: Orbit, coefficient: 
 export const freeFalls = (table: DragTable, sun: Sun, orbit: Orbit, coefficient: number, startDay: number, maxYears = MAX_YEARS) =>
   sun.cycles.map(cycle => freeFall(table, sun, orbit, coefficient, startDay, cycle, maxYears));
 
-/** Highest mean altitude (km) from which every future re-enters before `limitDay`, or null
- * when not even the lowest orbit does. Used for disposal rules such as five years in orbit. */
-export function disposalAltitude(table: DragTable, sun: Sun, orbit: Orbit, coefficient: number, startDay: number, limitDay: number): number | null {
-  const clears = (altitudeKm: number) => sun.cycles.every(cycle =>
-    freeFall(table, sun, { ...orbit, altitudeKm }, coefficient, startDay, cycle, (limitDay - startDay) / YEAR_DAYS).reentry !== null);
-  if (clears(orbit.altitudeKm)) return orbit.altitudeKm;
-  let low = REENTRY_KM + 20, high = orbit.altitudeKm;
-  if (!clears(low)) return null;
-  while (high - low > 1) { const middle = (low + high) / 2; if (clears(middle)) low = middle; else high = middle; }
-  return low;
+/** The altitude (km, to the nearest one) where `holds` changes: the highest that passes when low orbits do,
+ * or the lowest that passes when high orbits do. Null when none in the range does. */
+export function altitudeLimit(holds: (altitudeKm: number) => boolean, side: "highest" | "lowest", from = 250, to = 1200): number | null {
+  let good = side === "highest" ? from : to, bad = side === "highest" ? to : from;
+  if (!holds(good)) return null;
+  if (holds(bad)) return bad;
+  while (Math.abs(good - bad) > 1) { const middle = Math.round((good + bad) / 2); if (holds(middle)) good = middle; else bad = middle; }
+  return good;
 }
+
+/** Highest mean altitude (km) up to the present one from which every future re-enters before `limitDay`, or null
+ * when not even the lowest orbit does. Used for disposal rules such as five years in orbit. */
+export const disposalAltitude = (table: DragTable, sun: Sun, orbit: Orbit, coefficient: number, startDay: number, limitDay: number) =>
+  altitudeLimit(altitudeKm => sun.cycles.every(cycle => freeFall(table, sun, atAltitude(orbit, altitudeKm), coefficient, startDay, cycle, (limitDay - startDay) / YEAR_DAYS).reentry !== null),
+    "highest", REENTRY_KM + 20, Math.ceil(orbit.altitudeKm));
 
 /** Years to re-entry; futures that outlast the limit count as infinite. */
 export const yearsToReentry = (falls: readonly Fall[], startDay: number): Spread => spreadOf(falls.map(f => f.reentry === null ? Infinity : (f.reentry - startDay) / YEAR_DAYS));
@@ -272,28 +289,44 @@ export type SatelliteFit = {
   orbit: Orbit; day: number; perigeeKm: number; apogeeKm: number;
   /** Ballistic coefficient Cd·A/m in m2/kg, or null when drag cannot be told apart from thrust. */
   coefficient: number | null;
-  /** Measured while it falls between boosts, or from the altitude its boosts win back when it never falls for long. */
-  method: "falling" | "boosts" | null;
+  /** Measured while it falls between boosts, from the altitude its boosts win back when it never falls for long, or
+   * over its last weeks when it is coming down after a life of manoeuvres. */
+  method: "falling" | "boosts" | "recent" | null;
   /** Two out of three months (half-years with the second method) fall within this fraction of the model. */
   spread: number | null;
   months: FitMonth[]; usedMonths: number;
   /** Altitude (m) lost per day in the last month, as long as it was near its present altitude. */
   recent: { fall: number; days: number } | null;
-  /** Share of the altitude taken by drag that thrust has given back, from 0 to 1. The higher of the last two years
-   * and the last one, so that moving to a lower orbit on purpose does not count against it for long. */
+  /** Share of the altitude taken by drag that thrust has given back, from 0 to 1. The highest of the last two years, year,
+   * quarter and month, so that moving to a lower orbit on purpose does not count against it for long. Once it has stopped
+   * making up for drag, only the present fall counts. */
   share: number;
+  /** Day since which only drag has moved it, give or take ten days, when it used to make up for it. */
+  stopped: number | null;
   /** Altitude (km) lost in the last year when it is far more than drag explains, which means it was lowered on purpose. */
   lowered: number | null;
   /** Boosts in the last two years, unless they add up to less than 5% of the loss: that is noise in the public orbit. */
   boosts: { count: number; years: number; last: number; metres: number } | null;
+  /** Day of the last time that it went up in those two years, however little. */
+  climbed: number | null;
   problem: "short" | "thrust" | "scatter" | null;
 };
 
 const median = (values: readonly number[]) => { const s = [...values].sort((a, b) => a - b), m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
 const THRUST = new Set(["raise", "lower", "pair", "plane", "raising", "descent"]);
 const FIT_MONTHS = 36;
-/** Stands in for the coefficient of a satellite that could not be measured when judging whether it holds its altitude. */
-const USUAL_COEFFICIENT = 0.01;
+/** Stand in for the coefficient of a satellite that could not be measured, when judging whether it holds its altitude
+ * and whether it came down faster than any drag explains. */
+const USUAL_COEFFICIENT = 0.01, HIGH_COEFFICIENT = 0.04;
+/** Satellites with an engine are heavy for their size, but not more than this. Less means that boosts too small to be seen spoil the measurement. */
+const LEAST_WITH_ENGINE = 0.004;
+/** What satellites of the same kind lose, to turn down measurements that cannot be right and to follow those that turn as they come down. */
+export type Kin = { turning: Turning; /** Usual coefficient at the altitude of `turning.at`. */ coefficient: number };
+const KIN_FACTOR = 2.5;
+/** Metres of altitude that stand out from the noise of the public orbit. */
+const CLEAR_LOSS = 500;
+/** Sets this close to a day tell its altitude. */
+const AROUND_DAYS = 2.5;
 
 /** Altitude taken by drag (m) over a stretch of the record: what is missing at the end plus what thrust put in.
  * `unit` is the loss of a satellite with a coefficient of 1 m2/kg on the same days. */
@@ -302,33 +335,118 @@ type Stretch = { from: number; to: number; net: number; thrust: number; unit: nu
 /** For satellites that boost every few days: the altitude their boosts win back is the altitude drag takes.
  * It only counts when half-years agree with each other, because boosts too small to be seen would spoil it. */
 function fitFromBoosts(stretch: (from: number, to: number) => Stretch, first: number, last: number) {
-  const months: Stretch[] = [];
-  for (let k = 0; k < FIT_MONTHS && last - (k + 1) * MONTH_DAYS >= first; k++) months.unshift(stretch(last - (k + 1) * MONTH_DAYS, last - k * MONTH_DAYS));
+  const all: Stretch[] = [];
+  for (let k = 0; last - (k + 1) * MONTH_DAYS >= first; k++) all.unshift(stretch(last - (k + 1) * MONTH_DAYS, last - k * MONTH_DAYS));
+  const months = all.slice(-FIT_MONTHS);
   const lost = (rows: Stretch[]) => rows.reduce((sum, row) => sum + row.net + row.thrust, 0), unit = (rows: Stretch[]) => rows.reduce((sum, row) => sum + row.unit, 0);
   const halves = Array.from({ length: Math.floor(months.length / 6) }, (_, k) => months.slice(months.length - 6 * (k + 1), months.length - 6 * k));
   if (halves.length < 2) return null;
   const coefficient = lost(months) / unit(months);
   const errors = halves.map(rows => { const ratio = lost(rows) / unit(rows) / coefficient; return ratio > 0 ? Math.abs(Math.log(ratio)) : Infinity; }).sort((a, b) => a - b);
   const spread = Math.exp(errors[Math.min(errors.length - 1, Math.floor(errors.length * 0.68))]) - 1;
-  if (!(coefficient > 1e-3 && coefficient < 0.5) || spread > 0.5 || errors[errors.length - 1] > Math.log(1.6)) return null;
-  return { coefficient, spread, months: months.map(row => ({ start: row.from * DAY_MS, days: row.to - row.from, measured: (row.net + row.thrust) / MONTH_DAYS, modelled: coefficient * row.unit / MONTH_DAYS })) };
+  if (!(coefficient > LEAST_WITH_ENGINE && coefficient < 0.5) || spread > 0.5 || errors[errors.length - 1] > Math.log(1.6)) return null;
+  return { coefficient, spread, used: months.length, months: all.map(row => ({ start: row.from * DAY_MS, days: row.to - row.from, measured: (row.net + row.thrust) / MONTH_DAYS, modelled: coefficient * row.unit / MONTH_DAYS })) };
 }
+
+/** Whether it has stopped making up for drag, after having done it for months or years. A gentle engine works all the time and
+ * one that boosts does it every so often, so what tells is how far it has come down, or for how long, against the falls that
+ * it came back from. Stretches of the record go from the latest to the first, one after another. */
+function lettingGo(blocks: readonly Stretch[], taking: number): { share: number; /** Day since which only drag has moved it. */ since: number | null } | null {
+  /** Metres above the present altitude at the start of each stretch. */
+  const above = [0], taken = blocks.map(({ unit }) => taking * unit), onPurpose = blocks.map(({ net }, k) => net > 2 * taken[k]);
+  for (const { net } of blocks) above.push(above[above.length - 1] + net);
+  let share = 1, fallen = 0, falling = 0, alone = 0;
+  for (let k = 0, total = 0, pure = true; k < blocks.length; k++) {
+    total += taken[k]; pure = pure && !onPurpose[k];
+    const kept = 1 - above[k + 1] / total;
+    // It began to come down after the last time that it went up.
+    if (kept >= 0.7 || blocks[k].net < -0.3 * taken[k]) break;
+    if (k >= 2 && kept < 0.5) { share = Math.min(share, Math.max(0, kept)); fallen = Math.max(fallen, above[k + 1]); falling = k + 1; }
+    // A descent far faster than drag is its engine at work, so the days left to the air begin after it.
+    if (pure && kept < 0.3 && blocks[k].net > 0.3 * taken[k]) alone = k + 1;
+  }
+  // The deepest and the longest of the falls that it made up for later.
+  let deepest = 0, longest = 0;
+  for (let k = blocks.length, top = above[k], run = 0; k >= 0; k--) {
+    const later = Math.max(...above.slice(0, k + 1)) - above[k];
+    if (k < blocks.length) {
+      if (onPurpose[k]) top -= blocks[k].net;
+      run = blocks[k].net > 0.3 * taken[k] ? run + 1 : 0;
+      if (run && later > 0.7 * (above[k + run] - above[k])) longest = Math.max(longest, run);
+    }
+    top = Math.max(top, above[k]);
+    deepest = Math.max(deepest, Math.min(top - above[k], later));
+  }
+  if (fallen <= 1.5 * deepest && falling <= 2.5 * longest) return null;
+  const before = blocks.map((_, k) => k).slice(alone).filter(k => !onPurpose[k]), sum = (value: (k: number) => number) => before.reduce((total, k) => total + value(k), 0);
+  const held = before.length >= 3 && sum(k => blocks[k].net) < 0.5 * sum(k => taken[k]);
+  return { share, since: alone >= 3 && held ? blocks[alone - 1].from : null };
+}
+
+const STEP_DAYS = 10, STEPS = 12, LEAST_LOSS = 60;
+/** What satellites measured in this way lost over the following month was within this fraction of the forecast two out of three
+ * times (`recent` in public/research/drag/usual.json). */
+const RECENT_SPREAD = 0.23;
+/** For satellites that are coming down after a life of manoeuvres: their last weeks, as far back as they lose altitude in
+ * step with the air. An engine that lowers them would not follow the density, which doubles every few tens of kilometres. */
+function fitFromLastWeeks(days: readonly number[], altitude: readonly number[], unitAt: (k: number) => number, raises: readonly number[]) {
+  const last = days.length - 1;
+  let from = last;
+  while (from > 0 && days[last] - days[from - 1] <= STEPS * STEP_DAYS + 1) from--;
+  // Altitude against what one square metre per kilogram would have lost: a satellite left to the air draws a straight line.
+  const points: { day: number; unit: number; lost: number }[] = [];
+  for (let k = from, unit = 0, before = 0; k <= last; k++) {
+    const rate = unitAt(k);
+    if (k > from) unit += (before + rate) / 2 * (days[k] - days[k - 1]);
+    before = rate; points.push({ day: days[k], unit, lost: (altitude[from] - altitude[k]) * 1000 });
+  }
+  const slope = (rows: typeof points) => {
+    const x = rows.reduce((sum, row) => sum + row.unit, 0) / rows.length, y = rows.reduce((sum, row) => sum + row.lost, 0) / rows.length;
+    return rows.reduce((sum, row) => sum + (row.unit - x) * (row.lost - y), 0) / rows.reduce((sum, row) => sum + (row.unit - x) ** 2, 0);
+  };
+  const steps = (first: number) => {
+    const slopes: number[] = [];
+    let used: typeof points = [];
+    for (let step = first; step < STEPS; step++) {
+      const end = days[last] - step * STEP_DAYS, start = end - STEP_DAYS, rows = points.filter(row => row.day >= start - 0.01 && row.day <= end + 0.01);
+      if (rows.length < 4 || rows[rows.length - 1].day - rows[0].day < 0.7 * STEP_DAYS || raises.some(day => day > start && day <= end)) break;
+      const next = slope(rows), all = [...slopes, next];
+      if (!(next * (rows[rows.length - 1].unit - rows[0].unit) > LEAST_LOSS) || Math.max(...all) > 1.6 * Math.min(...all)) break;
+      slopes.push(next); used = points.filter(row => row.day >= start - 0.01);
+    }
+    return slopes.length < 3 ? null : { slopes, used, coefficient: slope(used) };
+  };
+  // The last days can be the odd ones out, because the Sun has changed or few orbits have been published. They only have to
+  // show that it keeps coming down.
+  const before = points.findLast(row => row.day <= days[last] - STEP_DAYS), end = points[points.length - 1];
+  const down = (coefficient: number) => !!before && end.lost - before.lost > 0.4 * coefficient * (end.unit - before.unit) && !raises.some(day => day > before.day);
+  const found = steps(0) ?? [steps(1)].find(late => late && down(late.coefficient));
+  if (!found) return null;
+  const { slopes, used, coefficient } = found, errors = slopes.map(value => Math.abs(Math.log(value / coefficient))).sort((a, b) => a - b);
+  if (!(coefficient > 0.003 && coefficient < 0.2)) return null;
+  const month = used.filter(row => row.day >= days[last] - 30.5), span = days[last] - month[0].day;
+  return { coefficient, spread: Math.max(RECENT_SPREAD, Math.exp(errors[Math.floor((errors.length - 1) * 0.68)]) - 1), used: slopes.length * STEP_DAYS / MONTH_DAYS, months: [] as FitMonth[],
+    recent: { fall: coefficient * (month[month.length - 1].unit - month[0].unit) / span, days: span } };
+}
+/** The day of a boost. A step shows in the first public orbit after it, but in the logs of the operators it happened on the
+ * day of the one before 78 % of the time, against 37 % for the one after. A climb of several days counts from its end. */
+const dateOf = ({ start, end }: Pick<OrbitEvent, "start" | "end">) => (end - start > 2 * DAY_MS ? end : start) / DAY_MS;
 
 /** Compares the altitude lost between manoeuvres with the model, month by month. The
  * coefficient is the median of the last three years, so a few disturbed months do not move it. */
-export function fitSatellite(table: DragTable, sun: Sun, history: HistoryPayload, logged: readonly LoggedManoeuvre[] = [], events: readonly OrbitEvent[] = history.events): SatelliteFit {
+export function fitSatellite(table: DragTable, sun: Sun, history: HistoryPayload, logged: readonly LoggedManoeuvre[] = [], events: readonly OrbitEvent[] = history.events, kin: Kin | null = null): SatelliteFit {
   const { t, n, e, i, raan } = history.sets, last = t.length - 1;
   if (last < 0) throw new Error("This satellite has no public orbit");
   const altitude = n.map(altitudeFromRevolutions), days = t.map(ms => ms / DAY_MS);
-  const orbitAt = (k: number): Orbit => ({ altitudeKm: altitude[k], eccentricity: e[k], inclinationDeg: i[k], nodeTimeH: nodeLocalTime(raan[k], days[k]) });
-  const first = Math.max(0, days.findIndex(day => day >= sun.firstDay + 41));
+  const orbitAt = (k: number): Orbit => ({ altitudeKm: altitude[k], eccentricity: e[k], inclinationDeg: i[k], nodeTimeH: nodeLocalTime(raan[k], days[k]), ...(kin && { turning: kin.turning }) });
+  const believable = <T extends { coefficient: number }>(found: T | null) => found && kin && Math.abs(Math.log(found.coefficient / kin.coefficient)) > Math.log(KIN_FACTOR) ? null : found;
 
-  // Element sets take up to two days to absorb a burn, so its surroundings are left out.
-  const busy = events.filter(event => THRUST.has(event.kind)).map(event => [event.start / DAY_MS - 0.5, event.end / DAY_MS + 1.5])
+  // Element sets take up to two days to absorb a burn, so its surroundings are left out. A tilt that did not stay was no burn.
+  const busy = events.filter(event => THRUST.has(event.kind) && !(event.kind === "plane" && event.unsure)).map(event => [event.start / DAY_MS - 0.5, event.end / DAY_MS + 1.5])
     .concat(logged.map(burn => [burn.start / DAY_MS - 1, burn.end / DAY_MS + 2.5])).sort((a, b) => a[0] - b[0]);
   const spans: { k: number; span: number; fall: number }[] = [];
   let next = 0, busyUntil = -Infinity;
-  for (let k = Math.max(1, first + 1); k <= last; k++) {
+  for (let k = 1; k <= last; k++) {
     while (next < busy.length && busy[next][0] <= days[k]) busyUntil = Math.max(busyUntil, busy[next++][1]);
     const span = days[k] - days[k - 1];
     if (span <= 0 || span > 3 || busyUntil >= days[k - 1] || altitude[k] > 1500) continue;
@@ -357,30 +475,107 @@ export function fitSatellite(table: DragTable, sun: Sun, history: HistoryPayload
   const recordDays = days[last] - Math.max(days[0], days[last] - 3 * YEAR_DAYS), usedDays = latest.reduce((sum, [, m]) => sum + m.days, 0);
   let problem: SatelliteFit["problem"] = recordDays < 60 ? "short" : ratios.length < 3 || usedDays < 0.12 * recordDays ? "thrust" : !(coefficient > 1e-4 && coefficient < 0.5) || spread > 1 ? "scatter" : null;
 
+  // Altitude on a day: the middle one of the sets around it, or a straight line where the record has a gap.
+  const level = (k: number) => { const around: number[] = []; for (let j = Math.max(0, k - 2); j <= Math.min(last, k + 2); j++) if (Math.abs(days[j] - days[k]) <= AROUND_DAYS) around.push(altitude[j]); return median(around); };
+  const altitudeOn = (day: number) => {
+    const found = days.findIndex(value => value >= day), k = found < 0 ? last : found;
+    if (k === 0 || days[k] <= day || days[k] - days[k - 1] <= AROUND_DAYS) return level(k);
+    return level(k - 1) + (level(k) - level(k - 1)) * (day - days[k - 1]) / (days[k] - days[k - 1]);
+  };
   const stretch = (from: number, to: number): Stretch => {
-    const near = (day: number) => { const k = days.findIndex(value => value >= day), at = k < 0 ? last : k; return median(altitude.slice(Math.max(0, at - 2), at + 3)); };
     const thrust = events.reduce((sum, event) => { const middle = (event.start + event.end) / 2 / DAY_MS; return THRUST.has(event.kind) && middle > from && middle <= to ? sum + (event.da ?? 0) * 1000 : sum; }, 0);
     let unit = 0, k = Math.max(0, days.findIndex(value => value >= from));
     for (let day = Math.ceil(from); day < to; day++) { while (k < last && days[k + 1] <= day) k++; unit += dragPerCoefficient(table, orbitAt(k), sun.air(day)).fall; }
-    return { from, to, net: (near(from) - near(to)) * 1000, thrust, unit };
+    return { from, to, net: (altitudeOn(from) - altitudeOn(to)) * 1000, thrust, unit };
   };
-  const boosted = problem === "thrust" || problem === "scatter" ? fitFromBoosts(stretch, Math.max(days[0], days[first] ?? days[0]), days[last]) : null;
-  const fallen = problem ? null : { coefficient, spread, months: usable.map(([start, m]) => ({ start, days: m.days, measured: m.lost / m.days, modelled: coefficient * m.unit / m.days })) };
-  if (boosted) problem = null;
-  const found = fallen ?? boosted;
+  const fallen = problem ? null : believable({ coefficient, spread, months: usable.map(([start, m]) => ({ start, days: m.days, measured: m.lost / m.days, modelled: coefficient * m.unit / m.days })) });
+  if (!problem && !fallen) problem = "scatter";
+  const up = events.filter(event => (event.kind === "raise" || event.kind === "raising") && (event.da ?? 0) > 0);
+  const latestWeeks = fallen ? null : believable(fitFromLastWeeks(days, altitude, k => dragPerCoefficient(table, orbitAt(k), sun.air(Math.floor(days[k]))).fall, up.map(event => event.end / DAY_MS)));
+  const boosted = !fallen && !latestWeeks && problem !== "short" ? believable(fitFromBoosts(stretch, days[0], days[last])) : null;
+  const found = fallen ?? latestWeeks ?? boosted;
+  if (found) problem = null;
 
-  const lately = (years: number) => { const since = Math.max(days[0], days[last] - years * YEAR_DAYS), { net, unit } = stretch(since, days[last]); return { since, net, taken: (found?.coefficient ?? USUAL_COEFFICIENT) * unit }; };
-  const two = lately(2), one = lately(1), { since, taken } = two;
-  const raises = events.filter(event => (event.kind === "raise" || event.kind === "raising") && event.start / DAY_MS > since && (event.da ?? 0) > 0);
+  const taking = found?.coefficient ?? kin?.coefficient ?? USUAL_COEFFICIENT;
+  const lately = (years: number) => { const since = Math.max(days[0], days[last] - years * YEAR_DAYS), { net, unit } = stretch(since, days[last]); return { since, net, unit, taken: taking * unit }; };
+  const two = lately(2), one = lately(1), quarter = lately(0.25), { since, taken } = two;
+  const kept = ({ net, unit }: Pick<Stretch, "net" | "unit">) => unit > 0 ? Math.max(0, Math.min(1, 1 - net / (taking * unit))) : 0;
+  const block = Math.max(STEP_DAYS, CLEAR_LOSS / 3 * (days[last] - quarter.since) / quarter.taken), blocks: Stretch[] = [];
+  for (let to = days[last]; to - block >= since; to -= block) blocks.push(stretch(to - block, to));
+  const lost = 3 * block <= YEAR_DAYS ? lettingGo(blocks, taking) : null;
+  const raises = up.filter(event => event.start / DAY_MS > since && isSureManoeuvre(event)), climbed = raises.length ? Math.max(...raises.map(dateOf)) : null, raised = raises.reduce((sum, event) => sum + event.da! * 1000, 0);
   const orbit = orbitAt(last), a = altitude[last] + 6378.137;
   return {
     orbit, day: days[last], perigeeKm: a * (1 - e[last]) - 6378.137, apogeeKm: a * (1 + e[last]) - 6378.137,
     coefficient: found?.coefficient ?? null, spread: found?.spread ?? null, months: found?.months ?? [], problem,
-    method: fallen ? "falling" : boosted ? "boosts" : null, usedMonths: boosted ? boosted.months.length : ratios.length,
-    recent: fallen && recent.days >= 8 ? { fall: recent.lost / recent.days, days: recent.days } : null,
-    share: Math.max(0, ...[two, one].map(span => span.taken > 0 ? Math.min(1, 1 - span.net / span.taken) : 0)),
-    lowered: found && one.net > 2 * one.taken + 1000 ? one.net / 1000 : null,
-    boosts: raises.reduce((sum, event) => sum + event.da! * 1000, 0) < 0.05 * taken ? null
-      : { count: raises.length, years: Math.min(2, (days[last] - days[0]) / YEAR_DAYS), last: Math.max(...raises.map(event => event.end)) / DAY_MS, metres: median(raises.map(event => event.da! * 1000)) },
+    method: fallen ? "falling" : latestWeeks ? "recent" : boosted ? "boosts" : null, usedMonths: (latestWeeks ?? boosted)?.used ?? ratios.length,
+    recent: fallen && recent.days >= 8 ? { fall: recent.lost / recent.days, days: recent.days } : latestWeeks?.recent ?? null,
+    // A few weeks only tell when drag takes far more than the noise of the public orbit.
+    share: lost?.share ?? Math.max(...[two, one, ...[quarter, lately(1 / 12)].filter(span => span.taken > CLEAR_LOSS)].map(kept)),
+    stopped: lost?.since ?? null,
+    lowered: one.net > 2 * (found || kin ? one.taken : HIGH_COEFFICIENT * one.unit) + 1000 ? one.net / 1000 : null,
+    boosts: !raises.length || raised < 0.05 * taken ? null
+      : { count: raises.length, years: Math.min(2, (days[last] - days[0]) / YEAR_DAYS), last: climbed!, metres: median(raises.map(event => event.da! * 1000)) }, climbed,
   };
+}
+
+/* ---------- What happened so far ---------- */
+
+/** One year of the record: metres of altitude lost to drag per day, mean F10.7 of the same months and usual altitude. */
+export type YearLoss = { year: number; fall: number; f107: number; altitudeKm: number };
+export type Past = {
+  /** Mean altitude and solar activity (81-day mean of F10.7) at regular steps. The altitude is null where the public record has a gap. */
+  points: { day: number; altitudeKm: number | null; f107: number }[];
+  first: { day: number; altitudeKm: number }; last: { day: number; altitudeKm: number };
+  /** Usual altitudes: lowest and highest yearly medians, and the present one. */
+  lowKm: number; highKm: number;
+  /** Quietest and most active Sun among recent years, when both were measured and the satellite noticed the difference. */
+  quiet: YearLoss | null; active: YearLoss | null;
+  /** The first years, when nearly all of them lost clearly more (or less) than the model gives with the present
+   * coefficient. It means that the satellite was different then, as Hubble before its solar panels were replaced in 2002. */
+  different: { until: number; more: boolean } | null;
+};
+const PAST_POINTS = 400, GAP_DAYS = 45, RECENT_YEARS = 12;
+
+export function pastOf(sun: Sun, history: HistoryPayload, months: readonly FitMonth[]): Past {
+  const altitude = history.sets.n.map(altitudeFromRevolutions), days = history.sets.t.map(ms => ms / DAY_MS);
+  const from = days[0], to = days[days.length - 1], count = Math.max(1, Math.min(PAST_POINTS, Math.ceil((to - from) / 2))), step = (to - from) / count;
+  const cells = Array.from({ length: count }, (): number[] => []), byYear = new Map<number, number[]>();
+  const yearOf = (day: number) => new Date(day * DAY_MS).getUTCFullYear();
+  days.forEach((day, k) => {
+    cells[Math.min(count - 1, Math.floor((day - from) / (step || 1)))].push(altitude[k]);
+    const year = yearOf(day); byYear.set(year, [...byYear.get(year) ?? [], altitude[k]]);
+  });
+  const points = cells.map((cell, k) => { const day = from + (k + 0.5) * step; return { day, altitudeKm: cell.length ? median(cell) : null as number | null, f107: sun.air(Math.round(day)).f81 }; });
+  // Short gaps are bridged; long ones stay blank.
+  for (let k = 1; k < count; k++) if (points[k].altitudeKm === null) {
+    let next = k + 1;
+    while (next < count && points[next].altitudeKm === null) next++;
+    const a = points[k - 1], b = points[next];
+    if (b && a.altitudeKm !== null && b.day - a.day <= GAP_DAYS) for (let j = k; j < next; j++) points[j].altitudeKm = a.altitudeKm + (b.altitudeKm! - a.altitudeKm) * (points[j].day - a.day) / (b.day - a.day);
+    k = next;
+  }
+  const usual = new Map([...byYear].map(([year, values]) => [year, median(values)]));
+  // The first weeks go into climbing to its orbit, so a launch late in the year does not count as flying low.
+  const settled = [...usual].filter(([year]) => year > yearOf(from) || Date.UTC(year + 1, 0, 1) / DAY_MS - from > 90 || usual.size === 1).map(([, value]) => value);
+  const every = [...usual.keys()].flatMap(year => {
+    const mine = months.filter(month => yearOf(month.start / DAY_MS) === year), mean = (value: (month: FitMonth) => number) => mine.reduce((sum, month) => sum + value(month) * month.days, 0) / mine.reduce((sum, month) => sum + month.days, 0);
+    const fall = mean(month => month.measured);
+    return mine.length < 8 ? [] : [{ year, fall, altitudeKm: usual.get(year)!, f107: mine.reduce((sum, month) => sum + sun.air(Math.round(month.start / DAY_MS) + 15).f81, 0) / mine.length, agreement: fall / mean(month => month.modelled) }];
+  });
+  // Losses that are lost in the noise of the public orbit would exaggerate the difference.
+  const yearly = every.filter(row => row.year > yearOf(to) - RECENT_YEARS && row.agreement > 0.6 && row.agreement < 1.7).sort((a, b) => a.f107 - b.f107);
+  const quiet = yearly[0], active = yearly[yearly.length - 1], clear = yearly.length > 1 && quiet.fall > 0 && active.fall > 1.5 * quiet.fall && active.f107 > 1.3 * quiet.f107;
+  let different: Past["different"] = null;
+  for (const more of [true, false]) {
+    let off = 0;
+    every.forEach((row, k) => {
+      if (!(more ? row.agreement > 1.25 : row.agreement < 0.8)) return;
+      off++;
+      if (k >= 5 && k < every.length - 3 && off >= 0.85 * (k + 1)) different = { until: row.year, more };
+    });
+  }
+  const now = altitude[altitude.length - 1];
+  return { different, points, first: { day: from, altitudeKm: median(altitude.slice(0, 15)) }, last: { day: to, altitudeKm: now },
+    lowKm: Math.min(now, ...settled), highKm: Math.max(now, ...usual.values()), quiet: clear ? quiet : null, active: clear ? active : null };
 }

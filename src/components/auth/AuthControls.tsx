@@ -9,7 +9,6 @@ import {
   LogIn,
   LogOut,
   MailCheck,
-  ShieldCheck,
   UserCircle,
   UserPlus,
   X,
@@ -39,8 +38,8 @@ const modalTitles: Record<AuthMode, string> = {
 };
 
 const modalSubtitles: Record<AuthMode, string> = {
-  login: 'Access HelioSat Mission Control.',
-  signup: 'Create an account and verify your email address.',
+  login: 'Your satellites and alerts follow you to any device.',
+  signup: 'Keep your satellites and alerts. We will ask you to confirm your email address.',
   forgot: 'We will email you a secure link.',
   update: 'Choose a new password for your account.',
 };
@@ -350,9 +349,6 @@ export function AuthControls() {
               <div className="flex max-h-[min(760px,calc(100dvh-3rem))] flex-col overflow-y-auto">
                 <div className="flex items-start justify-between gap-6 border-b border-slate-800 px-6 py-5 sm:px-8">
                   <div>
-                    <div className="mb-3 flex h-11 w-11 items-center justify-center rounded-full border border-cyan-400/30 bg-cyan-400/10 text-cyan-200">
-                      <ShieldCheck className="h-5 w-5" aria-hidden="true" />
-                    </div>
                     <h2 id="auth-dialog-title" className="text-2xl font-semibold text-slate-100">
                       {modalTitles[mode]}
                     </h2>
@@ -381,7 +377,7 @@ export function AuthControls() {
                         }`}
                       >
                         <LogIn className="h-4 w-4" aria-hidden="true" />
-                        <span>Login</span>
+                        <span>Sign in</span>
                       </button>
                       <button
                         type="button"
@@ -413,7 +409,7 @@ export function AuthControls() {
                   <form onSubmit={handleSubmit} className="space-y-5">
                     {shouldShowEmail && (
                       <label className="block">
-                        <span className="mb-2 block text-xs font-medium uppercase tracking-[0.16em] text-slate-500">
+                        <span className="mb-2 block text-sm text-slate-400">
                           Email
                         </span>
                         <input
@@ -432,7 +428,7 @@ export function AuthControls() {
                       <div className="block">
                         <label
                           htmlFor="auth-password"
-                          className="mb-2 block text-xs font-medium uppercase tracking-[0.16em] text-slate-500"
+                          className="mb-2 block text-sm text-slate-400"
                         >
                           Password
                         </label>
@@ -543,15 +539,11 @@ export function AuthControls() {
                   {getUserInitial(user.email)}
                 </div>
                 <div className="min-w-0">
-                  <div className="text-sm font-semibold text-slate-100">Perfil</div>
+                  <div className="text-sm font-semibold text-slate-100">Your account</div>
                   <div className="truncate text-xs text-slate-400" title={user.email ?? undefined}>
                     {user.email ?? 'Signed in'}
                   </div>
                 </div>
-              </div>
-
-              <div className="mb-4 rounded-md border border-emerald-400/20 bg-emerald-400/10 px-3 py-2 text-xs text-emerald-100">
-                Signed in
               </div>
 
               <div className="grid gap-2">
@@ -576,7 +568,7 @@ export function AuthControls() {
                     className="flex h-10 items-center gap-2 rounded-md border border-slate-700 px-3 text-sm text-slate-200 transition hover:border-cyan-400/40 hover:text-cyan-100"
                   >
                     <Gauge className="h-4 w-4" aria-hidden="true" />
-                    <span>Internal Console</span>
+                    <span>Internal console</span>
                   </a>
                 )}
                 <button

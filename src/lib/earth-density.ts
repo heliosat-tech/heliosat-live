@@ -43,6 +43,10 @@ export function densityDomain(grid: DensityVolume | null | undefined, altitude: 
   return [min, max > min ? max : min + .5];
 }
 
+const RAISED = "⁰¹²³⁴⁵⁶⁷⁸⁹";
+/** "2.3·10⁻¹²", from the logarithm. */
 export function scientificDensity(log: number | null | undefined): string {
-  return log == null || !Number.isFinite(log) ? "Unavailable" : (10 ** log).toExponential(2);
+  if (log == null || !Number.isFinite(log)) return "Unavailable";
+  const [digits, power] = (10 ** log).toExponential(1).split("e");
+  return `${digits}·10${power.replace("+", "").replace("-", "⁻").replace(/\d/g, digit => RAISED[Number(digit)])}`;
 }

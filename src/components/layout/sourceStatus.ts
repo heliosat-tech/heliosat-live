@@ -1,8 +1,4 @@
-import type { CelesTrakResponse } from '@/services/celestrakService';
-
-export const CELESTRAK_SOURCE_ID = 'celestrak-tle';
-
-export type SourceConnectionState = 'connected' | 'partial' | 'cached' | 'checking' | 'offline';
+export type SourceConnectionState = 'connected' | 'partial' | 'checking' | 'offline';
 
 export interface SourceStatus {
   id: string;
@@ -18,14 +14,13 @@ export interface SourceStatusSummary {
   tone: 'connected' | 'degraded' | 'checking' | 'offline';
 }
 
-const AVAILABLE_STATES = new Set<SourceConnectionState>(['connected', 'partial', 'cached']);
+const AVAILABLE_STATES = new Set<SourceConnectionState>(['connected', 'partial']);
 
 export const SOURCE_STATUS_LABEL: Record<SourceConnectionState, string> = {
-  connected: 'Connected',
-  partial: 'Partial',
-  cached: 'Cached',
+  connected: 'Working',
+  partial: 'Incomplete',
   checking: 'Checking',
-  offline: 'Offline',
+  offline: 'Not answering',
 };
 
 export function summarizeSourceStatuses(sources: SourceStatus[]): SourceStatusSummary {
@@ -36,72 +31,23 @@ export function summarizeSourceStatuses(sources: SourceStatus[]): SourceStatusSu
     ? 'offline'
     : statuses.has('checking')
       ? 'checking'
-      : statuses.has('partial') || statuses.has('cached')
+      : statuses.has('partial')
         ? 'degraded'
         : 'connected';
 
   return { availableCount, totalCount: sources.length, tone };
 }
 
-export function buildCelestrakSourceStatus(
-  data: Pick<CelesTrakResponse, 'isConnected' | 'lastUpdated' | 'errorMessage' | 'tles' | 'stale' | 'error' | 'nextRetryAtUtc' | 'upstreamSource'>,
-  checking: boolean,
-): SourceStatus {
-  const hasCatalog = data.tles.length > 0;
-  const failureDetail = [
-    data.errorMessage ?? data.error?.message ?? null,
-    data.error?.code ? `Code: ${data.error.code}.` : null,
-    data.nextRetryAtUtc ? `Next retry after ${data.nextRetryAtUtc}.` : null,
-  ].filter((value): value is string => Boolean(value)).join(' ');
-
-  if (hasCatalog && data.stale) {
-    return {
-      id: CELESTRAK_SOURCE_ID,
-      name: 'CelesTrak (TLE)',
-      status: 'cached',
-      lastUpdated: data.lastUpdated,
-      detail: failureDetail || 'Serving the last available CelesTrak catalog.',
-    };
-  }
-
-  if (checking) {
-    return {
-      id: CELESTRAK_SOURCE_ID,
-      name: 'CelesTrak (TLE)',
-      status: 'checking',
-      lastUpdated: null,
-      detail: 'Checking the current CelesTrak catalog.',
-    };
-  }
-
-  if (hasCatalog && data.isConnected) {
-    return {
-      id: CELESTRAK_SOURCE_ID,
-      name: 'CelesTrak (TLE)',
-      status: 'connected',
-      lastUpdated: data.lastUpdated,
-      detail: data.upstreamSource === 'celestrak-mirror'
-        ? 'Serving the daily CelesTrak mirror; direct CelesTrak is unreachable.'
-        : null,
-    };
-  }
-
-  if (hasCatalog) {
-    return {
-      id: CELESTRAK_SOURCE_ID,
-      name: 'CelesTrak (TLE)',
-      status: 'cached',
-      lastUpdated: data.lastUpdated,
-      detail: failureDetail || 'Serving an available catalog without a live upstream connection.',
-    };
-  }
-
+/** How the orbits of the satellites on screen are arriving. */
+export function buildOrbitSourceStatus(entries: readonly { value: unknown; at: number; busy: boolean; failed: boolean }[]): SourceStatus {
+  const failed = entries.filter(entry => entry.failed).length, known = entries.filter(entry => entry.at > 0 && !entry.failed), latest = Math.max(0, ...known.map(entry => entry.at));
+  const status: SourceConnectionState = !entries.length || (!known.length && !failed) ? 'checking' : failed === entries.length ? 'offline' : failed ? 'partial' : 'connected';
   return {
-    id: CELESTRAK_SOURCE_ID,
-    name: 'CelesTrak (TLE)',
-    status: 'offline',
-    lastUpdated: null,
-    detail: failureDetail || 'CelesTrak unavailable.',
+    id: 'orbits',
+    name: 'Orbits, from CelesTrak',
+    status,
+    lastUpdated: latest ? new Date(latest).toISOString() : null,
+    detail: failed ? `${failed} of ${entries.length} orbits could not be read.` : null,
   };
 }
 

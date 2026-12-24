@@ -1,5 +1,6 @@
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
+import { catalogNumber } from '@/lib/orbit-history';
 
 export interface SatelliteTLE {
   name: string;
@@ -562,6 +563,109 @@ export function fetchTleGroup(groupName: string = 'stations'): Promise<CelesTrak
   return request;
 }
 
+/* ---------- Single satellites ---------- */
+
+/** The current public orbits of a few satellites. */
+export interface SatelliteOrbits {
+  tles: (SatelliteTLE & { id: number })[];
+  /** Catalogue numbers without a public orbit, because the satellite came down or was never listed. */
+  missing: number[];
+  /** Catalogue numbers that could not be read this time. */
+  failed: number[];
+  lastUpdated: string | null;
+  upstreamSource: CelesTrakUpstream;
+}
+
+export const MAX_SATELLITES_PER_REQUEST = 60;
+const MAX_CONCURRENT_SATELLITES = 4;
+const MAX_REMEMBERED_SATELLITES = 2_000;
+
+interface CurrentOrbit { tle: SatelliteTLE | null; fetchedAtUtc: string }
+const orbits = new Map<number, CurrentOrbit>();
+const orbitsInFlight = new Map<number, Promise<CurrentOrbit>>();
+let orbitsBlockedUntilMs = 0;
+let nextOrbitFetch: ((id: number) => Promise<CurrentOrbit>) | null = null;
+let mirror: { atMs: number; work: Promise<Map<number, SatelliteTLE>> } | null = null;
+
+const numberOf = (tle: SatelliteTLE) => catalogNumber(tle.line1.slice(2, 7));
+
+/** One small query per satellite: the file with every active satellite weighs more than the data cache accepts. */
+async function fetchOrbitOnce(id: number): Promise<CurrentOrbit> {
+  const response = await fetch(`https://celestrak.org/NORAD/elements/gp.php?CATNR=${id}&FORMAT=TLE`, {
+    cache: 'no-store', redirect: 'manual', signal: AbortSignal.timeout(FETCH_TIMEOUT_MS), headers: { Accept: 'text/plain' },
+  });
+  const body = await response.text(), fetchedAtUtc = new Date().toISOString();
+  // It answers this with HTTP 404 when a number has no public orbit, which is not a failure.
+  if (/no gp data found/i.test(body)) return { tle: null, fetchedAtUtc };
+  const tle = response.ok ? parseCelesTrakTleText(body, 'active').find(item => numberOf(item) === id) : null;
+  if (!tle) throw new Error(`CelesTrak returned HTTP ${response.status} without the orbit of ${id}.`);
+  return { tle, fetchedAtUtc };
+}
+
+async function fetchOrbit(id: number): Promise<CurrentOrbit> {
+  try {
+    if (!nextOrbitFetch) {
+      const { unstable_cache } = await import('next/cache');
+      nextOrbitFetch = unstable_cache(fetchOrbitOnce, ['heliosat-celestrak-satellite'], { revalidate: CELESTRAK_REFRESH_INTERVAL_SECONDS, tags: [CELESTRAK_CACHE_TAG] });
+    }
+    return await nextOrbitFetch(id);
+  } catch (error) {
+    if (hasNoNextCacheRuntime(error)) return fetchOrbitOnce(id);
+    throw error;
+  }
+}
+
+/** The daily copy of the whole catalogue, read at most once per refresh interval and only when CelesTrak does not answer. */
+function mirroredOrbits(): Promise<Map<number, SatelliteTLE>> {
+  if (!mirror || Date.now() - mirror.atMs > CELESTRAK_REFRESH_INTERVAL_SECONDS * 1_000) {
+    mirror = { atMs: Date.now(), work: fetchMirrorOnce('active').then(result => new Map(result?.ok ? result.tles.flatMap(tle => { const id = numberOf(tle); return id === null ? [] : [[id, tle] as const]; }) : [])) };
+  }
+  return mirror.work;
+}
+
+async function currentOrbit(id: number): Promise<CurrentOrbit> {
+  const known = orbits.get(id);
+  if (known && Date.now() - Date.parse(known.fetchedAtUtc) < CELESTRAK_REFRESH_INTERVAL_SECONDS * 1_000) return known;
+  const active = orbitsInFlight.get(id);
+  if (active) return active;
+  const work = fetchOrbit(id).then(orbit => {
+    orbits.delete(id); orbits.set(id, orbit);
+    while (orbits.size > MAX_REMEMBERED_SATELLITES) orbits.delete(orbits.keys().next().value as number);
+    return orbit;
+  }).finally(() => { if (orbitsInFlight.get(id) === work) orbitsInFlight.delete(id); });
+  orbitsInFlight.set(id, work);
+  return work;
+}
+
+/** Current public orbits by catalogue number. Each answer is kept for two hours, and when CelesTrak fails it is left alone
+ * for a few minutes while the copies at hand and the daily mirror stand in for it. */
+export async function fetchSatelliteOrbits(ids: readonly number[]): Promise<SatelliteOrbits> {
+  const wanted = [...new Set(ids)].slice(0, MAX_SATELLITES_PER_REQUEST), found = new Map<number, CurrentOrbit>(), left = [...wanted];
+  await Promise.all(Array.from({ length: Math.min(MAX_CONCURRENT_SATELLITES, left.length) }, async () => {
+    for (let id = left.shift(); id !== undefined; id = left.shift()) {
+      if (Date.now() < orbitsBlockedUntilMs) continue;
+      try { found.set(id, await currentOrbit(id)); } catch { orbitsBlockedUntilMs = Date.now() + 5 * 60_000; }
+    }
+  }));
+  let upstreamSource: CelesTrakUpstream = 'celestrak';
+  const absent = wanted.filter(id => !found.has(id));
+  if (absent.length) {
+    const groups = new Map([...lastGood.values()].flatMap(catalog => catalog.tles.map(tle => [numberOf(tle), { tle, fetchedAtUtc: catalog.fetchedAtUtc }] as const)));
+    for (const id of absent) { const known = orbits.get(id) ?? groups.get(id); if (known) found.set(id, known); }
+    if (absent.some(id => !found.has(id))) {
+      const copy = await mirroredOrbits();
+      for (const id of absent) { const tle = copy.get(id); if (tle && !found.has(id)) { found.set(id, { tle, fetchedAtUtc: new Date(mirror!.atMs).toISOString() }); upstreamSource = 'celestrak-mirror'; } }
+    }
+  }
+  const updated = [...found.values()].map(orbit => orbit.fetchedAtUtc).sort();
+  return {
+    tles: wanted.flatMap(id => { const tle = found.get(id)?.tle; return tle ? [{ ...tle, id }] : []; }),
+    missing: wanted.filter(id => found.has(id) && !found.get(id)!.tle),
+    failed: wanted.filter(id => !found.has(id)),
+    lastUpdated: updated[0] ?? null, upstreamSource,
+  };
+}
+
 /** Focused test isolation; production callers must not clear resilience state. */
 export function resetCelesTrakServiceForTests(): void {
   lastGood.clear();
@@ -569,4 +673,9 @@ export function resetCelesTrakServiceForTests(): void {
   circuits.clear();
   inFlight.clear();
   nextDataCacheFetch = null;
+  orbits.clear();
+  orbitsInFlight.clear();
+  orbitsBlockedUntilMs = 0;
+  nextOrbitFetch = null;
+  mirror = null;
 }

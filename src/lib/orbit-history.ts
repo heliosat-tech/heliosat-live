@@ -140,8 +140,20 @@ export type OrbitEvent = {
   da?: number; back?: number; di?: number; rate?: number; ratio?: number; score?: number; note?: string;
   /** Kind as detected, when a later reading changed it (see withoutThrust). */
   was?: EventKind;
+  /** Drag, a single odd public orbit or another satellite taken for this one could explain it just as well. */
+  unsure?: true;
 };
 const LOW_ALTITUDE_KM = 300;
+/** Drag changes from one day to the next, so a step has to take more than this many days of it to count as a manoeuvre.
+ * With it, the 15 satellites without an engine that we tried go from 414 false manoeuvres to 110, and Hubble keeps little more
+ * than the visits of the Shuttle. Of the 20 satellites with a public log, 87 % of what is left was real, instead of 85 %. */
+const DRAG_DAYS = 4;
+/** Times over the noise that a move and back needs when only one public orbit shows it. */
+const LONE_SCORE = 15;
+/** Two satellites mixed up in the catalogue: the tilt jumps by more than this (degrees) and back within these days. */
+const MIXED_DEG = 0.1, MIXED_DAYS = 10;
+/** The five orbits on each side of a tilt that tell whether it stayed can be this far away. */
+const SETTLED_DAYS = 15;
 export type DetectionOptions = {
   sigma?: number; planeSigma?: number; minStepKm?: number; minPlaneDeg?: number; pairDays?: number; gapDays?: number;
 };
@@ -190,7 +202,7 @@ export function detectEvents(all: readonly ElementSet[], options: DetectionOptio
   clean.forEach((s, k) => { if (k && s.t - clean[k - 1].t > gapMs) events.push({ kind: "gap", start: clean[k - 1].t, end: s.t, alt: s.alt, da: s.a - clean[k - 1].a }); });
 
   // 3. Steps against the local drag trend, scaled by local noise.
-  type Increment = { k: number; dt: number; da: number; di: number; rate: number; ra?: number; ri?: number; sa?: number; si?: number };
+  type Increment = { k: number; dt: number; da: number; di: number; rate: number; trend?: number; ra?: number; ri?: number; sa?: number; si?: number };
   const increments: Increment[] = [];
   for (let k = 1; k < clean.length; k++) {
     const dt = (clean[k].t - clean[k - 1].t) / DAY_MS;
@@ -201,7 +213,8 @@ export function detectEvents(all: readonly ElementSet[], options: DetectionOptio
   increments.forEach((inc, index) => {
     const local = around(index, 15);
     const trend = median(local.map(x => x.rate)), plane = median(local.map(x => x.di / x.dt));
-    inc.ra = inc.da - (Number.isFinite(trend) ? trend : 0) * inc.dt;
+    inc.trend = Number.isFinite(trend) ? trend : 0;
+    inc.ra = inc.da - inc.trend * inc.dt;
     inc.ri = inc.di - (Number.isFinite(plane) ? plane : 0) * inc.dt;
   });
   increments.forEach((inc, index) => {
@@ -229,8 +242,10 @@ export function detectEvents(all: readonly ElementSet[], options: DetectionOptio
     while (last + 1 < increments.length && regimeOf(smooth[last + 1], clean[increments[last + 1].k].alt) === kind) last++;
     const first = clean[increments[index].k - 1], end = clean[increments[last].k];
     if ((end.t - first.t) / DAY_MS >= 3) {
+      // Near re-entry drag alone brings a satellite down this fast, but it gets there little by little.
+      const rate = (end.a - first.a) / ((end.t - first.t) / DAY_MS), before = median(increments.slice(0, index).filter((inc, j) => !inRegime[j] && clean[inc.k].t > first.t - 12 * DAY_MS).map(inc => inc.rate));
       for (let j = index; j <= last; j++) inRegime[j] = true;
-      events.push({ kind, start: first.t, end: end.t, alt: first.alt, da: end.a - first.a, rate: (end.a - first.a) / ((end.t - first.t) / DAY_MS) });
+      events.push({ kind, start: first.t, end: end.t, alt: first.alt, da: end.a - first.a, rate, ...(kind === "descent" && before < 0 && rate > 3 * before && { unsure: true as const }) });
     }
     index = last + 1;
   }
@@ -251,7 +266,12 @@ export function detectEvents(all: readonly ElementSet[], options: DetectionOptio
     });
     return found;
   };
-  const inPlane = merge("ra", "sa", minStep, sigma).map(step => ({
+  const explained = ({ first, last, da }: Step) => {
+    const span = increments.slice(first, last + 1), days = span.reduce((sum, inc) => sum + inc.dt, 0), drag = Math.max(0, -median(span.map(inc => inc.trend!)));
+    // It rises only against its usual fall when it has a day of little drag. A boost really takes it up.
+    return Math.abs(da) < DRAG_DAYS * drag * Math.max(1, days) || (da > 0 && span.reduce((sum, inc) => sum + inc.da, 0) < 0.75 * da);
+  };
+  const found = merge("ra", "sa", minStep, sigma), inPlane = found.map(step => ({
     kind: (step.da > 0 ? "raise" : "lower") as EventKind,
     start: clean[increments[step.first].k - 1].t, end: clean[increments[step.last].k].t,
     alt: clean[increments[step.first].k - 1].alt, da: step.da, score: step.score,
@@ -261,14 +281,34 @@ export function detectEvents(all: readonly ElementSet[], options: DetectionOptio
     const a = inPlane[j], b = inPlane[j + 1];
     if (b && Math.sign(a.da) !== Math.sign(b.da) && b.start - a.end <= pairDays * DAY_MS &&
         Math.abs(a.da + b.da) <= 0.5 * Math.max(Math.abs(a.da), Math.abs(b.da))) {
-      events.push({ kind: "pair", start: a.start, end: b.end, alt: a.alt, da: a.da, back: b.da, score: Math.min(a.score, b.score) });
+      const score = Math.min(a.score, b.score), lone = found[j + 1].last - found[j].first === 1;
+      events.push({ kind: "pair", start: a.start, end: b.end, alt: a.alt, da: a.da, back: b.da, score, ...((explained(found[a.da < 0 ? j : j + 1]) || (lone && score < LONE_SCORE)) && { unsure: true as const }) });
       j++;
-    } else events.push(a);
+    } else events.push(explained(found[j]) ? { ...a, unsure: true } : a);
   }
+  /** Inclination after some steps minus the one before them (deg), or null while there are too few orbits to tell. */
+  const settled = (first: Step, last: Step) => {
+    const from = increments[first.first].k - 1, to = increments[last.last].k, before = clean.slice(Math.max(0, from - 4), from + 1).filter(set => clean[from].t - set.t <= SETTLED_DAYS * DAY_MS);
+    const after = clean.slice(to, to + 5).filter(set => set.t - clean[to].t <= SETTLED_DAYS * DAY_MS);
+    return before.length > 1 && after.length > 2 ? median(after.map(set => set.i)) - median(before.map(set => set.i)) : null;
+  };
+  // A tilt stays. After a real one the catalogue can go back and forth for a few days, so steps against each other count as
+  // one, with what is left of them. Most of the time nothing is left, because a couple of orbits were wrong.
+  const tilts: OrbitEvent[] = [], turns: Step[][] = [];
   for (const step of merge("ri", "si", minPlane, planeSigma)) {
-    events.push({ kind: "plane", start: clean[increments[step.first].k - 1].t, end: clean[increments[step.last].k].t,
-      alt: clean[increments[step.first].k - 1].alt, di: step.da, score: step.score });
+    const group = turns.at(-1), previous = group?.at(-1);
+    if (previous && clean[increments[step.first].k - 1].t - clean[increments[previous.last].k].t <= pairDays * DAY_MS) group!.push(step); else turns.push([step]);
   }
+  for (const group of turns) for (const steps of group.some(step => step.da > 0) && group.some(step => step.da < 0) ? [group] : group.map(step => [step])) {
+    const first = steps[0], last = steps[steps.length - 1], left = settled(first, last), size = Math.max(...steps.map(step => Math.abs(step.da)));
+    const di = steps.length > 1 ? left ?? 0 : first.da, stays = left !== null && left * di > 0 && Math.abs(left) >= Math.max(minPlane, 0.5 * size);
+    tilts.push({ kind: "plane", start: clean[increments[first.first].k - 1].t, end: clean[increments[last.last].k].t, alt: clean[increments[first.first].k - 1].alt,
+      di, score: Math.max(...steps.map(step => step.score)), ...(!stays && { unsure: true as const }) });
+  }
+  // A large tilt that is undone within days is not an engine, which would need tens of metres per second for each way:
+  // the catalogue has taken another satellite for this one.
+  for (const a of tilts) if (Math.abs(a.di!) > MIXED_DEG && tilts.some(b => Math.abs(a.di! + b.di!) <= 0.2 * Math.abs(a.di!) && Math.max(a.start, b.start) - Math.min(a.end, b.end) <= MIXED_DAYS * DAY_MS)) a.unsure = true;
+  events.push(...tilts);
 
   // 6. Enhanced decay away from thrust: daily decay rate against a ±30 day baseline.
   const busyDays = new Set<number>();
@@ -387,6 +427,8 @@ export function classifyLogged(dv: { radial: number; along: number; cross: numbe
 const MANOEUVRE_KINDS = new Set<EventKind>(["raise", "lower", "pair", "plane", "raising", "descent"]);
 /** Detected kinds that stand for thrust; gaps, outliers and enhanced decay do not. */
 export const isManoeuvre = (event: OrbitEvent) => MANOEUVRE_KINDS.has(event.kind);
+/** The ones that we can tell people about. */
+export const isSureManoeuvre = (event: OrbitEvent) => isManoeuvre(event) && !event.unsure;
 
 /** A plane detection can only confirm a plane burn and an in-plane detection an
  * in-plane burn. Logs without delta-v (TOPEX, SPOT 3) match either geometry. */

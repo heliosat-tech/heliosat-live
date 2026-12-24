@@ -6,6 +6,7 @@ import test, { afterEach, beforeEach } from 'node:test';
 import {
   resetCelesTrakServiceForTests,
   type CelesTrakResponse,
+  type SatelliteOrbits,
   type SatelliteTLE,
 } from '@/services/celestrakService';
 import { GET } from './route';
@@ -84,4 +85,53 @@ test('returns HTTP 200 fresh when a valid real catalog is resolved', async () =>
   assert.equal(body.stale, false);
   assert.deepEqual(body.tles, [TLE]);
   assert.equal(body.cache?.source, 'direct-upstream');
+});
+
+const orbitOf = (id: number) => TLE_TEXT.replaceAll('25544', String(id).padStart(5, ' '));
+const ask = async (ids: string) => { const response = await GET(new Request(`http://localhost/api/tle?ids=${ids}`)); return { response, body: await response.json() as SatelliteOrbits & { error?: string } }; };
+
+test('gives the orbit of each satellite asked for, and says which ones have none', async () => {
+  const asked: string[] = [];
+  globalThis.fetch = (async (url: string) => {
+    const id = Number(new URL(url).searchParams.get('CATNR'));
+    asked.push(url);
+    return id === 99999 ? new Response('No GP data found', { status: 404 }) : new Response(orbitOf(id), { status: 200 });
+  }) as typeof fetch;
+
+  const { response, body } = await ask('41335,25544,99999,25544');
+  assert.equal(response.status, 200);
+  assert.match(response.headers.get('cache-control') ?? '', /^public, max-age=300, s-maxage=1800/);
+  assert.deepEqual(body.tles.map(tle => tle.id), [41335, 25544]);
+  assert.deepEqual([body.missing, body.failed, body.upstreamSource], [[99999], [], 'celestrak']);
+  assert.equal(asked.length, 3);
+  // Within two hours nobody asks CelesTrak again.
+  await ask('25544,41335');
+  assert.equal(asked.length, 3);
+});
+
+test('when CelesTrak fails it is left alone, and the daily copy stands in for it', async () => {
+  let direct = 0;
+  globalThis.fetch = (async (url: string) => {
+    if (String(url).startsWith('https://celestrak.org/')) { direct++; return new Response('busy', { status: 503 }); }
+    // It only counts while its orbits are recent.
+    const day = new Date(), epoch = `${String(day.getUTCFullYear()).slice(2)}${String(Math.ceil((day.getTime() - Date.UTC(day.getUTCFullYear(), 0, 1)) / 86_400_000)).padStart(3, '0')}.00000000`;
+    return new Response(TLE_TEXT.replace('26196.76640667', epoch), { status: 200 });
+  }) as typeof fetch;
+
+  const { response, body } = await ask('25544,41335');
+  assert.deepEqual(body.tles.map(tle => tle.id), [25544]);
+  assert.deepEqual([body.missing, body.failed, body.upstreamSource], [[], [41335], 'celestrak-mirror']);
+  assert.equal(response.headers.get('cache-control'), 'no-store');
+  const before = direct;
+  await ask('25544');
+  assert.equal(direct, before);
+});
+
+test('refuses lists that are empty, wrong or too long', async () => {
+  globalThis.fetch = (async () => assert.fail('nothing to ask for')) as typeof fetch;
+  for (const ids of ['', 'abc', '25544,-1', '0', '1234567890', Array.from({ length: 61 }, (_, k) => k + 1).join(',')]) {
+    const { response, body } = await ask(ids);
+    assert.equal(response.status, 400, ids);
+    assert.match(body.error ?? '', /catalog numbers/);
+  }
 });
