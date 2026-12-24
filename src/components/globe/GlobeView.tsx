@@ -1,16 +1,14 @@
 "use client";
 import React, { useEffect, useRef, useState, useMemo, useCallback, useLayoutEffect } from 'react';
 import * as THREE from 'three';
-import { RotateCw, TriangleAlert } from 'lucide-react';
+import { Minus, Plus, TriangleAlert } from 'lucide-react';
 import { feature } from 'topojson-client';
 import type { GlobeMethods, GlobeProps } from 'react-globe.gl';
 import type { GeometryObject, Topology } from 'topojson-specification';
 import { densityColor, sampleLogDensity } from '@/lib/earth-density';
 import type { DensityLayer } from './DensityLayer';
-import type { SatelliteTLE } from '@/services/celestrakService';
 import type { PropagatedSatelliteData } from '@/services/satellitePropagationService';
 import { getSubsolarPoint, normalizeLongitude } from '@/services/solarPositionService';
-import { useSatelliteSelection } from '@/contexts/SatelliteSelectionContext';
 
 const EARTH_RADIUS_KM = 6371;
 const MIN_CANVAS_SIZE = 1;
@@ -118,44 +116,45 @@ type GlobeComponentType = React.ComponentType<
   GlobeProps & { ref?: React.MutableRefObject<GlobeMethods | undefined> }
 >;
 
-type SatellitePoint = {
-  name: string;
-  lat: number;
-  lng: number;
-  alt: number;
-  isSelected: boolean;
-  tle: SatelliteTLE | null;
-};
+/** A satellite on the globe: a dot with its name. It is a page element over the drawing, so it stays sharp at any size. */
+type Pin = { id: number; lat: number; lng: number; alt: number; element: HTMLButtonElement };
+
+function createPin(id: number): Pin {
+  const element = document.createElement('button');
+  element.type = 'button';
+  element.className = 'mc-pin';
+  element.dataset.pin = String(id);
+  // With the keyboard, the list next to the globe does the same.
+  element.tabIndex = -1;
+  element.append(document.createElement('i'), document.createElement('span'));
+  return { id, lat: 0, lng: 0, alt: 0, element };
+}
+const elementOf = (pin: object) => (pin as Pin).element;
 
 type OrbitPathPoint = [number, number, number];
-interface OrbitPath { coords: OrbitPathPoint[]; isSelected: boolean }
+export interface OrbitPath { coords: OrbitPathPoint[]; isSelected: boolean }
 type WorldAtlasTopology = Topology<{ countries: GeometryObject }>;
+
+/** 'free' turns any way; 'tilted' only about the real axis (23.44°); 'vertical' about an upright one, so that the line
+ * between day and night stays vertical. */
+export type GlobeRotation = 'free' | 'tilted' | 'vertical';
 
 interface GlobeViewProps {
   density?: DensityLayer | null;
-  tles: SatelliteTLE[];
-  propagatedSatellites: PropagatedSatelliteData[];
+  positions: { id: number; name: string; state: PropagatedSatelliteData }[];
   orbitPaths: OrbitPath[];
-  showCount: string;
+  selected: number | null;
+  onSelect: (id: number) => void;
+  rotation: GlobeRotation;
 }
 
-const GlobeUnavailable: React.FC<{ message: string; showCount: string }> = ({ message, showCount }) => (
-  <div className="flex h-full w-full items-center justify-center bg-[radial-gradient(circle_at_center,rgba(14,116,144,0.12),rgba(2,6,23,0.96)_58%)] p-6">
-    <div className="max-w-md rounded border border-amber-500/25 bg-slate-950/70 p-5 text-center shadow-2xl shadow-black/30">
-      <div className="mx-auto mb-3 flex h-10 w-10 items-center justify-center rounded border border-amber-500/35 bg-amber-500/10 text-amber-300">
-        <TriangleAlert className="h-5 w-5" aria-hidden="true" />
-      </div>
-      <div className="text-[10px] font-mono uppercase tracking-widest text-amber-300">
-        Earth Orbit View Unavailable
-      </div>
-      <p className="mt-2 text-xs leading-relaxed text-slate-400">
-        {message}
-      </p>
-      <div className="mt-4 rounded border border-slate-800 bg-slate-950/70 px-3 py-2 text-[10px] font-mono text-slate-500">
-        {showCount}
-      </div>
-    </div>
-  </div>
+/** How close the camera is, from the whole Earth to a region of it. */
+const ZOOMS = [1, 0.72, 0.5, 0.32];
+/** With more satellites than these, only the names of the chosen one and of the one under the pointer fit. */
+const CROWD = 12;
+
+export const GlobeUnavailable: React.FC<{ message: string }> = ({ message }) => (
+  <div className="mc-map-wait" role="alert"><TriangleAlert size={18} aria-hidden="true" /><p>{message}</p></div>
 );
 
 // Same geographic UVs as the day texture. The 2° display raster interpolates
@@ -183,20 +182,15 @@ function bindDensity(globeMaterial: THREE.ShaderMaterial, density: DensityLayer)
   };
 }
 
-export const GlobeView: React.FC<GlobeViewProps> = ({
-  tles,
-  propagatedSatellites,
-  orbitPaths = [],
-  density,
-  showCount,
-}) => {
+export const GlobeView: React.FC<GlobeViewProps> = ({ positions, orbitPaths, density, selected, onSelect, rotation }) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const globeRef = useRef<GlobeMethods | undefined>(undefined);
   const [GlobeComponent, setGlobeComponent] = useState<GlobeComponentType | null>(null);
   const [globeError, setGlobeError] = useState<string | null>(null);
   const [worldPolygons, setWorldPolygons] = useState<object[]>([]);
-  const [worldError, setWorldError] = useState<string | null>(null);
   const [dims, setDims] = useState({ w: 900, h: 620 });
+  const [ready, setReady] = useState(false);
+  const [zoom, setZoom] = useState(0);
   // Day/night material is created once, on the client only (TextureLoader needs the browser).
   const [globeMaterial] = useState<THREE.ShaderMaterial | null>(() => {
     if (typeof window === 'undefined') return null;
@@ -214,12 +208,8 @@ export const GlobeView: React.FC<GlobeViewProps> = ({
       fragmentShader: DAY_NIGHT_FRAGMENT_SHADER,
     });
   });
-  // Axis-lock mode: 'off' = free orbit; 'tilted' = real obliquity (23.44°); 'vertical' = 0°
-  // (upright axis → the day-side terminator shows perfectly vertical).
-  const [axialMode, setAxialMode] = useState<'off' | 'tilted' | 'vertical'>('off');
   const axisLineRef = useRef<THREE.Line | null>(null);
   const spinAngleRef = useRef(0);
-  const { selectedTle, setSelectedTle } = useSatelliteSelection();
 
   // Dynamic import — globe.gl requires browser APIs
   useEffect(() => {
@@ -228,7 +218,7 @@ export const GlobeView: React.FC<GlobeViewProps> = ({
     if (!canCreateWebGLContext()) {
       const timeout = window.setTimeout(() => {
         if (isMounted) {
-          setGlobeError('The browser could not create a WebGL context for the 3D globe.');
+          setGlobeError('This browser cannot draw the globe in 3D. Everything else on the page works.');
         }
       }, 0);
 
@@ -243,7 +233,7 @@ export const GlobeView: React.FC<GlobeViewProps> = ({
         if (isMounted) setGlobeComponent(() => mod.default as GlobeComponentType);
       })
       .catch(() => {
-        if (isMounted) setGlobeError('The 3D globe renderer could not be loaded.');
+        if (isMounted) setGlobeError('The globe could not be loaded. Reload the page to try again.');
       });
 
     return () => {
@@ -260,7 +250,7 @@ export const GlobeView: React.FC<GlobeViewProps> = ({
         const geo = feature(topoData, topoData.objects.countries);
         setWorldPolygons('features' in geo ? geo.features : [geo]);
       })
-      .catch(() => setWorldError('Country borders unavailable'));
+      .catch(() => { /* The globe does without the borders. */ });
   }, []);
 
   useEffect(() => {
@@ -323,40 +313,63 @@ export const GlobeView: React.FC<GlobeViewProps> = ({
     // canvas keeps the initial 900px width (rendering the globe pinned to the left).
   }, [updateDimensions, GlobeComponent]);
 
-  const cameraAltitude = useMemo(() => {
-    const aspect = dims.w / Math.max(dims.h, MIN_CANVAS_SIZE);
-    if (aspect >= 1.8) return 1.6;
-    if (aspect >= 1.35) return 1.85;
-    return 2.05;
-  }, [dims.h, dims.w]);
+  // Each satellite keeps its object while it is on the list, because that is how the globe recognises it from one second to the next.
+  const [pins] = useState(() => new Map<number, Pin>());
+  const shown = useMemo(() => {
+    const list: Pin[] = [];
+    for (const { id, name, state } of positions) {
+      if (!state.positionAvailable || state.latitude === null || state.longitude === null || state.altitudeKm === null) continue;
+      const pin = pins.get(id) ?? createPin(id);
+      Object.assign(pin, { lat: state.latitude, lng: state.longitude, alt: Math.max(0.02, state.altitudeKm / EARTH_RADIUS_KM) });
+      pin.element.classList.toggle('is-on', id === selected);
+      pin.element.lastElementChild!.textContent = name;
+      pins.set(id, pin);
+      list.push(pin);
+    }
+    for (const id of pins.keys()) if (!list.some(pin => pin.id === id)) pins.delete(id);
+    return list;
+  }, [pins, positions, selected]);
 
-  const frameGlobe = useCallback((transitionMs = 0) => {
-    const globe = globeRef.current;
-    if (!globe) return;
-
-    const controls = globe.controls();
-    controls.enablePan = false;
-    controls.enableDamping = true;
-    globe.pointOfView({ lat: 12, lng: 60, altitude: cameraAltitude }, transitionMs);
-  }, [cameraAltitude]);
-
+  // From far enough to see the whole Earth with its orbits, or closer when asked.
+  const altitude = 1.9 * Math.max(1, dims.h / dims.w) * ZOOMS[zoom];
+  const seen = useRef<{ id: number | null; altitude: number }>({ id: null, altitude: 0 });
+  // Turns towards a satellite when it is chosen. After that the globe stays where the user leaves it.
   useEffect(() => {
-    frameGlobe(350);
-  }, [dims.h, dims.w, frameGlobe]);
+    const globe = globeRef.current;
+    if (!globe || !ready) return;
+    const { current: last } = seen, first = last.altitude === 0;
+    if (rotation !== 'free') last.id = null;
+    const pin = rotation === 'free' && selected !== null && selected !== last.id ? pins.get(selected) : undefined;
+    if (!pin && altitude === last.altitude) return;
+    seen.current = { id: pin ? pin.id : last.id, altitude };
+    globe.pointOfView({ ...(pin && { lat: pin.lat, lng: pin.lng }), altitude }, first ? 0 : pin ? 900 : 350);
+  }, [altitude, pins, ready, rotation, selected, shown.length]);
+
+  const start = useCallback(() => {
+    const controls = globeRef.current?.controls();
+    if (controls) {
+      controls.enablePan = false;
+      controls.enableDamping = true;
+      // The wheel scrolls the page. The globe has its own buttons to come closer.
+      controls.enableZoom = false;
+    }
+    setReady(true);
+  }, []);
 
   // Axial-tilt mode: tilt the globe to the real obliquity (visible + fixed) and let the user
   // spin it ONLY about that tilted axis by dragging horizontally — the axis stays put and a
   // thin line marks it. Free orbiting is disabled while active and restored on toggle off.
   useEffect(() => {
-    let cached: THREE.Object3D | null = null;
-    const getGlobeObject = (): THREE.Object3D | null => {
+    type GlobeObject = THREE.Object3D & { setPointOfView: (camera: THREE.Camera) => void };
+    let cached: GlobeObject | null = null;
+    const getGlobeObject = (): GlobeObject | null => {
       if (cached) return cached;
       const scene = globeRef.current?.scene();
       if (!scene) return null;
       // The three-globe object is the scene descendant exposing a globeMaterial() method.
       scene.traverse(child => {
         if (!cached && typeof (child as { globeMaterial?: unknown }).globeMaterial === 'function') {
-          cached = child;
+          cached = child as GlobeObject;
         }
       });
       return cached;
@@ -367,7 +380,7 @@ export const GlobeView: React.FC<GlobeViewProps> = ({
     };
     const controls = globeRef.current?.controls();
 
-    if (axialMode === 'off') {
+    if (rotation === 'free') {
       getGlobeObject()?.quaternion.identity();
       removeAxisLine();
       if (controls) controls.enableRotate = true;
@@ -377,7 +390,7 @@ export const GlobeView: React.FC<GlobeViewProps> = ({
     if (controls) controls.enableRotate = false; // the drag below provides the constrained spin
     spinAngleRef.current = 0;
 
-    const isVertical = axialMode === 'vertical';
+    const isVertical = rotation === 'vertical';
     const { longitudeDeg: sunLng, latitudeDeg: sunLat } = getSubsolarPoint(new Date());
 
     // Camera alignment so the day/night terminator splits the disc cleanly:
@@ -425,13 +438,13 @@ export const GlobeView: React.FC<GlobeViewProps> = ({
           new THREE.Vector3(0, -1.35 * radius, 0),
           new THREE.Vector3(0, 1.35 * radius, 0),
         ]);
-        const material = new THREE.LineBasicMaterial({ color: 0x7dd3fc, transparent: true, opacity: 0.75 });
+        const material = new THREE.LineBasicMaterial({ color: 0xa9bdd1, transparent: true, opacity: 0.75 });
         axisLineRef.current = new THREE.Line(geometry, material);
       }
       if (axisLineRef.current.parent !== parent) parent.add(axisLineRef.current);
     };
 
-    let frame = 0;
+    let frame = 0, drawn: number | null = null;
     const tick = () => {
       // Re-assert each frame so a globe re-render can't re-enable free orbit while active.
       const liveControls = globeRef.current?.controls();
@@ -451,6 +464,12 @@ export const GlobeView: React.FC<GlobeViewProps> = ({
           // q = tilt * spin(userAngle) → the user spins about the local (tilted) Y axis only.
           globeObject.quaternion.copy(tilt).multiply(spinQuat);
           ensureAxisLine(globeObject);
+        }
+        // The globe turns here instead of the camera, so it has to be told which satellites are now behind it.
+        if (drawn !== spinAngleRef.current && globeRef.current) {
+          drawn = spinAngleRef.current;
+          globeObject.updateMatrixWorld();
+          globeObject.setPointOfView(globeRef.current.camera());
         }
       }
       frame = requestAnimationFrame(tick);
@@ -484,172 +503,73 @@ export const GlobeView: React.FC<GlobeViewProps> = ({
       removeAxisLine();
       if (controls) controls.enableRotate = true;
     };
-  }, [axialMode]);
-
-  // Persistent marker objects keyed by satellite name. three-globe keys points by datum object
-  // identity, so to make a marker glide between the ~1 Hz position updates we hand it back the
-  // same object reference each update and mutate its lat/lng/alt. This cache is not render state;
-  // useState only gives it a stable lifetime without reading a ref during render.
-  const [pointCache] = useState(() => new Map<string, SatellitePoint>());
-
-  // Build satellite point objects from propagated data, reusing cached references so motion is
-  // continuous. A new array is returned each tick (so react-globe.gl re-digests) but it holds the
-  // SAME per-satellite objects, which is what lets three-globe tween position instead of re-entering.
-  const satellitePoints = useMemo(() => {
-    const cache = pointCache;
-    const live = new Set<string>();
-    const points: SatellitePoint[] = [];
-
-    for (const d of propagatedSatellites) {
-      if (!d.positionAvailable || d.latitude === null || d.longitude === null || d.altitudeKm === null) continue;
-      const lat = d.latitude;
-      const lng = d.longitude;
-      // Normalize altitude: scale up slightly for visual clarity.
-      const alt = Math.max(0.02, d.altitudeKm / EARTH_RADIUS_KM);
-
-      const existing = cache.get(d.satelliteName);
-      // Antimeridian guard: a >180° longitude jump means the ground track wrapped past the date
-      // line. Tweening across it would streak the marker over the whole globe in one second, so
-      // we drop the cached object and let a fresh one re-appear at the new spot (a brief snap on
-      // that rare crossing, instead of a long sweep). Normal updates always reuse → smooth glide.
-      const wrapped = existing && Math.abs(lng - existing.lng) > 180;
-      const point: SatellitePoint = existing && !wrapped
-        ? existing
-        : { name: d.satelliteName, lat, lng, alt, isSelected: false, tle: null };
-
-      point.lat = lat;
-      point.lng = lng;
-      point.alt = alt;
-      point.isSelected = selectedTle?.name === d.satelliteName;
-      point.tle = tles.find(t => t.name === d.satelliteName) ?? null;
-
-      cache.set(d.satelliteName, point);
-      live.add(d.satelliteName);
-      points.push(point);
-    }
-
-    // Forget markers for satellites that are no longer tracked so three-globe removes their meshes.
-    for (const name of cache.keys()) {
-      if (!live.has(name)) cache.delete(name);
-    }
-
-    return points;
-  }, [pointCache, propagatedSatellites, selectedTle, tles]);
-
-  // One orbit loop per tracked satellite; keep only paths with enough points to draw.
-  // Defensive against an undefined prop / partial coords (e.g. a stale HMR state).
-  const pathsData = useMemo(
-    () => (orbitPaths ?? []).filter(path => (path?.coords?.length ?? 0) >= 2),
-    [orbitPaths],
-  );
-
-  const handlePointClick = useCallback((point: SatellitePoint) => {
-    if (point?.tle) setSelectedTle(point.tle);
-  }, [setSelectedTle]);
+  }, [rotation, ready]);
 
   const readPathCoordinate = (point: unknown, index: number) => {
     return Array.isArray(point) && typeof point[index] === 'number' ? point[index] : 0;
   };
 
   if (globeError) {
-    return <GlobeUnavailable message={globeError} showCount={showCount} />;
+    return <GlobeUnavailable message={globeError} />;
   }
 
   if (!GlobeComponent) {
     return (
-      <div className="flex h-full w-full items-center justify-center">
-        <span className="text-xs font-mono text-slate-500 uppercase tracking-widest">Initialising globe…</span>
-      </div>
+      <p className="mc-map-wait" role="status">Loading the globe…</p>
     );
   }
 
   return (
-    <div ref={containerRef} className="relative h-full w-full min-w-0 overflow-hidden">
-      {worldError && (
-        <div className="absolute top-2 left-2 z-20 text-[10px] font-mono text-amber-400 bg-slate-900/90 px-2 py-1 rounded border border-amber-800/50">
-          {worldError}
-        </div>
-      )}
-
-      {/* Axis-lock toggles: spin about a fixed axis (tilted 23.44° or vertical 0°), aligned to
-          the day/night terminator. Selecting one deselects the other. */}
-      <div className="absolute right-2 top-2 z-20 flex flex-col items-stretch gap-1.5">
-        <button
-          type="button"
-          onClick={() => setAxialMode(mode => (mode === 'tilted' ? 'off' : 'tilted'))}
-          aria-pressed={axialMode === 'tilted'}
-          title="Lock rotation to Earth’s 23.44° axis. Select again for free rotation."
-          className={`flex items-center gap-1.5 rounded border px-2 py-1 font-mono text-[10px] uppercase tracking-widest transition-colors ${axialMode === 'tilted' ? 'border-cyan-400/50 bg-cyan-400/15 text-cyan-200' : 'border-slate-700/60 bg-slate-900/80 text-slate-400 hover:border-slate-600/70 hover:text-slate-200'}`}
-        >
-          <RotateCw className={`h-3 w-3 ${axialMode === 'tilted' ? 'text-cyan-300' : ''}`} aria-hidden="true" />
-          Tilt 23.4°
-        </button>
-        <button
-          type="button"
-          onClick={() => setAxialMode(mode => (mode === 'vertical' ? 'off' : 'vertical'))}
-          aria-pressed={axialMode === 'vertical'}
-          title="Lock rotation to the vertical axis. Select again for free rotation."
-          className={`flex items-center gap-1.5 rounded border px-2 py-1 font-mono text-[10px] uppercase tracking-widest transition-colors ${axialMode === 'vertical' ? 'border-cyan-400/50 bg-cyan-400/15 text-cyan-200' : 'border-slate-700/60 bg-slate-900/80 text-slate-400 hover:border-slate-600/70 hover:text-slate-200'}`}
-        >
-          <RotateCw className={`h-3 w-3 ${axialMode === 'vertical' ? 'text-cyan-300' : ''}`} aria-hidden="true" />
-          Tilt 0°
-        </button>
-      </div>
-
-      {/* Satellite count label */}
-      <div className="absolute bottom-2 left-2 z-20 text-[10px] font-mono text-slate-400 bg-slate-900/80 px-2 py-1 rounded">
-        {showCount}
-      </div>
-
-      {/* Orbit path disclaimer */}
-      {orbitPaths.length > 0 && (
-        <div className="absolute bottom-2 right-2 z-20 text-[10px] font-mono text-cyan-400/60 bg-slate-900/80 px-2 py-1 rounded">
-          TLE-derived propagated path
-        </div>
-      )}
-
+    <div
+      ref={containerRef}
+      className="mc-globe"
+      data-crowded={shown.length > CROWD || undefined}
+      onClick={event => {
+        const pin = (event.target as HTMLElement).closest<HTMLElement>('[data-pin]');
+        if (pin) onSelect(Number(pin.dataset.pin));
+      }}
+    >
       <GlobeComponent
         ref={globeRef}
         width={dims.w}
         height={dims.h}
         globeOffset={[0, 0]}
-        backgroundColor="rgba(2,6,23,1)"
+        // Its entrance turns the whole globe, and what is hidden behind it would be worked out half way.
+        animateIn={false}
+        backgroundColor="rgba(11,15,21,1)"
         globeMaterial={globeMaterial ?? undefined}
-        atmosphereColor="#1e4080"
+        atmosphereColor="#4d7fb8"
         atmosphereAltitude={0.18}
         polygonsData={worldPolygons}
         // Transparent cap/side + a small lift keep country borders as thin outlines floating
         // just above the surface — no fill over the day/night texture, and no z-fighting flicker.
         polygonCapColor={() => 'rgba(0,0,0,0)'}
         polygonSideColor={() => 'rgba(0,0,0,0)'}
-        polygonStrokeColor={() => 'rgba(140,180,255,0.45)'}
+        polygonStrokeColor={() => 'rgba(200,215,230,0.35)'}
         polygonAltitude={0.006}
-        onGlobeReady={() => frameGlobe(0)}
-        pointsData={satellitePoints}
-        pointLat="lat"
-        pointLng="lng"
-        pointAltitude="alt"
-        pointColor={(point) => (point as SatellitePoint).isSelected ? '#22d3ee' : '#38bdf8'}
-        pointRadius={(point) => (point as SatellitePoint).isSelected ? 0.7 : 0.35}
-        // Tween each marker's position between the ~1 Hz updates so it glides along the orbit as a
-        // continuous motion. Relies on the stable per-satellite objects above (matched by identity).
-        pointsTransitionDuration={1000}
-        pointLabel={(point) => {
-          const satellite = point as SatellitePoint;
-          return `<div style="background:#0f172a;border:1px solid #334155;padding:4px 8px;border-radius:4px;font-family:monospace;font-size:11px;color:#e2e8f0">${satellite.name}</div>`;
-        }}
-        onPointClick={(point) => handlePointClick(point as SatellitePoint)}
-        pathsData={pathsData}
+        onGlobeReady={start}
+        htmlElementsData={shown}
+        htmlLat="lat"
+        htmlLng="lng"
+        htmlAltitude="alt"
+        htmlElement={elementOf}
+        // In a second a satellite moves less than a pixel, so there is nothing to smooth.
+        htmlTransitionDuration={0}
+        pathsData={orbitPaths}
         pathPoints="coords"
         pathPointLat={(point) => readPathCoordinate(point, 0)}
         pathPointLng={(point) => readPathCoordinate(point, 1)}
         pathPointAlt={(point) => readPathCoordinate(point, 2)}
-        pathColor={(path: object) => ((path as OrbitPath).isSelected ? 'rgba(103,232,249,0.85)' : 'rgba(56,189,248,0.32)')}
+        pathColor={(path: object) => ((path as OrbitPath).isSelected ? 'rgba(255,178,100,0.9)' : 'rgba(169,189,209,0.3)')}
         pathStroke={0.8}
         // Orbits are stable; draw instantly (no per-update redraw animation).
         pathTransitionDuration={0}
-        enablePointerInteraction={true}
+        enablePointerInteraction={false}
       />
+      <div className="mc-zoom">
+        <button type="button" aria-label="Zoom in" disabled={zoom === ZOOMS.length - 1} onClick={() => setZoom(zoom + 1)}><Plus size={16} aria-hidden="true" /></button>
+        <button type="button" aria-label="Zoom out" disabled={zoom === 0} onClick={() => setZoom(zoom - 1)}><Minus size={16} aria-hidden="true" /></button>
+      </div>
     </div>
   );
 };

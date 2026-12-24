@@ -1,21 +1,10 @@
 "use client";
 
-import React, { useEffect, useRef, useState } from 'react';
-import { ChevronDown, Clock } from 'lucide-react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { ChevronDown } from 'lucide-react';
 import { AdminIndicator } from '../auth/AdminIndicator';
 import { AuthControls } from '../auth/AuthControls';
-import {
-  SOURCE_STATUS_LABEL,
-  summarizeSourceStatuses,
-  type SourceStatus,
-} from './sourceStatus';
-
-export type { SourceStatus } from './sourceStatus';
-
-interface TopStatusBarProps {
-  sources: SourceStatus[];
-  children?: React.ReactNode;
-}
+import { SOURCE_STATUS_LABEL, summarizeSourceStatuses, type SourceStatus } from './sourceStatus';
 
 const TIME_ZONES: { id: string; label: string; tz?: string }[] = [
   { id: 'UTC', label: 'UTC', tz: 'UTC' },
@@ -29,182 +18,53 @@ const TIME_ZONES: { id: string; label: string; tz?: string }[] = [
 
 const TZ_STORAGE_KEY = 'helios.clockTz';
 
-const zoneFor = (id: string) => TIME_ZONES.find(zone => zone.id === id)?.tz;
-const zoneLabel = (id: string) => TIME_ZONES.find(zone => zone.id === id)?.label ?? id;
+const zoneOf = (id: string) => TIME_ZONES.find(zone => zone.id === id) ?? TIME_ZONES[0];
+const timeOf = (date: Date, zone: { tz?: string }) => new Intl.DateTimeFormat('en-GB', { timeZone: zone.tz, hour: '2-digit', minute: '2-digit', hour12: false }).format(date);
+const dayOf = (date: Date, zone: { tz?: string }) => new Intl.DateTimeFormat('en-GB', { timeZone: zone.tz, weekday: 'short', day: 'numeric', month: 'short' }).format(date);
 
-function formatDate(date: Date, tzId: string) {
-  return new Intl.DateTimeFormat('en-CA', { timeZone: zoneFor(tzId), year: 'numeric', month: '2-digit', day: '2-digit' }).format(date);
-}
-function formatTime(date: Date, tzId: string) {
-  return new Intl.DateTimeFormat('en-GB', { timeZone: zoneFor(tzId), hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }).format(date);
-}
-function formatUpdated(iso: string | null, tzId: string) {
-  if (!iso) return 'no data';
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return 'no data';
-  return new Intl.DateTimeFormat('en-GB', { timeZone: zoneFor(tzId), hour: '2-digit', minute: '2-digit', hour12: false }).format(date);
-}
-
-/** Dropdown open/close with click-away + Escape. */
-function useDropdown() {
-  const [open, setOpen] = useState(false);
-  const ref = useRef<HTMLDivElement>(null);
+/** A button that opens a small panel. Clicking outside or pressing Escape closes it. */
+function Menu({ label, name, children }: { label: ReactNode; name: string; children: (close: () => void) => ReactNode }) {
+  const [open, setOpen] = useState(false), box = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!open) return;
-    const onPointerDown = (event: PointerEvent) => {
-      if (ref.current && !ref.current.contains(event.target as Node)) setOpen(false);
-    };
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setOpen(false);
-    };
-    document.addEventListener('pointerdown', onPointerDown);
-    document.addEventListener('keydown', onKey);
-    return () => {
-      document.removeEventListener('pointerdown', onPointerDown);
-      document.removeEventListener('keydown', onKey);
-    };
+    const outside = (event: PointerEvent) => { if (!box.current?.contains(event.target as Node)) setOpen(false); };
+    const escape = (event: KeyboardEvent) => { if (event.key === 'Escape') setOpen(false); };
+    document.addEventListener('pointerdown', outside);
+    document.addEventListener('keydown', escape);
+    return () => { document.removeEventListener('pointerdown', outside); document.removeEventListener('keydown', escape); };
   }, [open]);
-  return { open, setOpen, ref };
+  return (
+    <div className="mc-menu" ref={box}>
+      <button type="button" aria-expanded={open} aria-label={name} onClick={() => setOpen(!open)}>{label}<ChevronDown size={13} aria-hidden="true" /></button>
+      {open && <div>{children(() => setOpen(false))}</div>}
+    </div>
+  );
 }
 
-const ClockMenu: React.FC<{ now: Date | null; tzId: string; onSelect: (id: string) => void }> = ({ now, tzId, onSelect }) => {
-  const { open, setOpen, ref } = useDropdown();
+const HEALTH = {
+  connected: 'All data live',
+  degraded: 'Some data incomplete',
+  checking: 'Checking data',
+  offline: 'Some data missing',
+} as const;
 
-  return (
-    <div className="relative" ref={ref}>
-      <button
-        type="button"
-        onClick={() => setOpen(value => !value)}
-        className="flex items-center gap-2 rounded-md border border-slate-700/60 bg-slate-800/30 px-3 py-1.5 font-mono text-sm text-cyan-300 transition-colors hover:border-slate-600"
-        aria-expanded={open}
-      >
-        <Clock className="h-3.5 w-3.5 text-slate-500" aria-hidden="true" />
-        <span className="tracking-wider">{now ? formatTime(now, tzId) : '--:--:--'}</span>
-        <span className="text-[10px] uppercase tracking-widest text-slate-500">{zoneLabel(tzId)}</span>
-        <ChevronDown className="h-3 w-3 text-slate-500" aria-hidden="true" />
-      </button>
-
-      {open && (
-        <div className="absolute right-0 top-full z-[120] mt-2 w-48 rounded-md border border-slate-700 bg-slate-950 p-1 shadow-xl">
-          <div className="px-2 py-1.5 font-mono text-[10px] uppercase tracking-widest text-slate-500">
-            {now ? formatDate(now, tzId) : '----'} · zone
-          </div>
-          {TIME_ZONES.map(zone => (
-            <button
-              key={zone.id}
-              type="button"
-              onClick={() => { onSelect(zone.id); setOpen(false); }}
-              className={`flex w-full items-center justify-between rounded px-2 py-1.5 text-left font-mono text-xs transition-colors ${zone.id === tzId ? 'bg-cyan-400/10 text-cyan-200' : 'text-slate-300 hover:bg-slate-800'}`}
-            >
-              <span>{zone.label}</span>
-              <span className="text-[10px] text-slate-500">{now ? formatTime(now, zone.id) : '--:--:--'}</span>
-            </button>
-          ))}
-        </div>
-      )}
-    </div>
-  );
-};
-
-const SourcesMenu: React.FC<{ sources: SourceStatus[]; tzId: string }> = ({ sources, tzId }) => {
-  const { open, setOpen, ref } = useDropdown();
-  const summary = summarizeSourceStatuses(sources);
-  const overallDot = summary.tone === 'offline'
-    ? 'bg-red-500'
-    : summary.tone === 'connected'
-      ? 'bg-emerald-400'
-      : 'bg-amber-400';
-
-  return (
-    <div className="relative" ref={ref}>
-      <button
-        type="button"
-        onClick={() => setOpen(value => !value)}
-        className="flex items-center gap-2 rounded-md border border-slate-700/60 bg-slate-800/30 px-3 py-1.5 text-xs transition-colors hover:border-slate-600"
-        aria-expanded={open}
-      >
-        <span className={`h-2 w-2 rounded-full ${overallDot} ${summary.tone === 'connected' || summary.tone === 'checking' ? 'animate-pulse' : ''}`} />
-        <span className="text-slate-300">Sources</span>
-        <span className="font-mono text-[10px] text-slate-500" aria-live="polite">
-          {summary.availableCount}/{summary.totalCount}
-        </span>
-        <ChevronDown className="h-3 w-3 text-slate-500" aria-hidden="true" />
-      </button>
-
-      {open && (
-        <div className="absolute right-0 top-full z-[120] mt-2 w-80 rounded-md border border-slate-700 bg-slate-950 p-1.5 shadow-xl">
-          <div className="px-2 py-1.5 font-mono text-[9px] uppercase tracking-widest text-slate-500">Live data sources · last update</div>
-          {sources.map(source => {
-            const degraded = source.status === 'partial' || source.status === 'cached';
-            const checking = source.status === 'checking';
-            const offline = source.status === 'offline';
-            const dotColor = offline
-              ? 'bg-red-500/70'
-              : source.status === 'connected'
-                ? 'bg-emerald-400'
-                : 'bg-amber-400';
-            const labelColor = offline
-              ? 'text-red-400/80'
-              : degraded || checking
-                ? 'text-amber-300'
-                : 'text-slate-400';
-            return (
-              <div
-                key={source.id}
-                className="flex items-center justify-between gap-3 rounded px-2 py-1.5"
-                title={source.detail ?? undefined}
-                aria-label={`${source.name}: ${SOURCE_STATUS_LABEL[source.status]}${source.detail ? `. ${source.detail}` : ''}`}
-              >
-                <div className="flex min-w-0 items-center gap-2">
-                  <span className={`h-2 w-2 flex-shrink-0 rounded-full ${dotColor} ${checking ? 'animate-pulse' : ''}`} />
-                  <span className="truncate text-xs text-slate-200">{source.name}</span>
-                </div>
-                <div className="flex flex-shrink-0 items-center gap-2">
-                  <span className={`font-mono text-[10px] ${labelColor}`}>
-                    {SOURCE_STATUS_LABEL[source.status]}
-                  </span>
-                  <span className="w-12 text-right font-mono text-[10px] text-slate-600">
-                    {checking ? 'pending' : formatUpdated(source.lastUpdated, tzId)}
-                  </span>
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      )}
-    </div>
-  );
-};
-
-export const TopStatusBar: React.FC<TopStatusBarProps> = ({ sources, children }) => {
-  // now stays null until mount so SSR and first client render agree (no clock hydration mismatch).
+export function TopStatusBar({ sources, children }: { sources: SourceStatus[]; children?: ReactNode }) {
+  // Null until mount, so that the server and the first render of the browser agree.
   const [now, setNow] = useState<Date | null>(null);
-  const [tzId, setTzId] = useState('UTC');
+  const [zoneId, setZoneId] = useState('UTC');
+  const zone = zoneOf(zoneId), { tone } = summarizeSourceStatuses(sources);
 
   useEffect(() => {
-    const initial = window.setTimeout(() => {
+    const first = window.setTimeout(() => {
       setNow(new Date());
-      try {
-        const saved = window.localStorage.getItem(TZ_STORAGE_KEY);
-        if (saved) setTzId(saved);
-      } catch {
-        /* ignore unreadable storage */
-      }
+      try { setZoneId(zoneOf(window.localStorage.getItem(TZ_STORAGE_KEY) ?? 'UTC').id); } catch { /* UTC then. */ }
     }, 0);
-    const interval = setInterval(() => setNow(new Date()), 1000);
-    return () => {
-      window.clearTimeout(initial);
-      clearInterval(interval);
-    };
+    const timer = setInterval(() => setNow(new Date()), 5_000);
+    return () => { window.clearTimeout(first); clearInterval(timer); };
   }, []);
-
-  const selectTz = (id: string) => {
-    setTzId(id);
-    try {
-      window.localStorage.setItem(TZ_STORAGE_KEY, id);
-    } catch {
-      /* ignore */
-    }
+  const chooseZone = (id: string) => {
+    setZoneId(id);
+    try { window.localStorage.setItem(TZ_STORAGE_KEY, id); } catch { /* Not remembered. */ }
   };
 
   return (
@@ -212,8 +72,16 @@ export const TopStatusBar: React.FC<TopStatusBarProps> = ({ sources, children })
       <div className="mc-bar">
         {children}
         <div className="mc-tools">
-          <ClockMenu now={now} tzId={tzId} onSelect={selectTz} />
-          <SourcesMenu sources={sources} tzId={tzId} />
+          <Menu name="Time zone" label={<span>{now ? timeOf(now, zone) : '--:--'} <small>{zone.label}</small></span>}>{close => <>
+            <p>{now && dayOf(now, zone)}</p>
+            <ul>{TIME_ZONES.map(item => <li key={item.id}><button type="button" aria-pressed={item.id === zone.id} onClick={() => { chooseZone(item.id); close(); }}><span>{item.label}</span><span>{now && timeOf(now, item)}</span></button></li>)}</ul></>}
+          </Menu>
+          <Menu name={`Data sources: ${HEALTH[tone]}`} label={<><i data-tone={tone} aria-hidden="true" /><span>{HEALTH[tone]}</span></>}>{() => <>
+            <p>Where the data comes from, and when it last arrived ({zone.label})</p>
+            <ul>{sources.map(source => <li key={source.id} title={source.detail ?? undefined}>
+              <i data-tone={source.status === 'partial' ? 'degraded' : source.status} aria-hidden="true" /><span>{source.name}</span>
+              <span>{source.status === 'connected' && source.lastUpdated ? timeOf(new Date(source.lastUpdated), zone) : SOURCE_STATUS_LABEL[source.status]}</span></li>)}</ul></>}
+          </Menu>
           <div className="mc-account">
             <AdminIndicator />
             <AuthControls />
@@ -222,4 +90,4 @@ export const TopStatusBar: React.FC<TopStatusBarProps> = ({ sources, children })
       </div>
     </header>
   );
-};
+}

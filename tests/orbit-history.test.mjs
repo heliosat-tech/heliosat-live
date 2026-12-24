@@ -2,9 +2,10 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   DAY_MS, buildHistory, eventConfidence, catalogNumber, classifyLogged, coverage, crossMatch, detectEvents,
-  loggedManoeuvres, matchLogged, meanOrbit, officialSets, parseTle, withoutThrust,
+  isManoeuvre, isSureManoeuvre, loggedManoeuvres, matchLogged, meanOrbit, officialSets, parseTle, withoutThrust,
 } from "../src/lib/orbit-history.ts";
 import { createHistoryService, HistoryError, parseHistoryId } from "../src/lib/orbit-history-service.ts";
+import { history, tle as invented } from "./drag-helpers.mjs";
 
 const ISS1 = "1 25544U 98067A   08264.51782528 -.00002182  00000-0 -11606-4 0  2927";
 const ISS2 = "2 25544  51.6416 247.4627 0006703 130.5360 325.0288 15.72125391563537";
@@ -106,6 +107,48 @@ test("out-and-back steps pair up", () => {
   const pairs = events.filter(e => e.kind === "pair");
   assert.equal(pairs.length, 1);
   assert.ok(pairs[0].da > .4 && pairs[0].back < -.4);
+});
+
+/** Twice a day for `days`, with the mean motion and the inclination that `at` gives for each day. */
+const series = (days, at, seed = 5) => {
+  const noise = random(seed), rows = [];
+  for (let k = 0; k < days * 2; k++) { const { a, i = 53 } = at(k / 2); rows.push(tle({ time: Date.UTC(2024, 0, 1) + k / 2 * DAY_MS, n: meanMotion(a + .004 * noise()), i: i + .0003 * noise() })); }
+  return detectEvents(officialSets(rows, 99001).sets).events.filter(isManoeuvre);
+};
+
+test("steps that drag could explain are kept, but not told", () => {
+  // It loses 200 m a day, and on one day another 500 m, as when a storm swells the air.
+  const only = events => { assert.equal(events.length, 1); return events[0]; }, step = (perDay, da) => only(series(60, day => ({ a: 6928 - perDay * day + (day >= 30 ? da : 0) })));
+  assert.equal(step(.2, -.5).unsure, true); assert.equal(isSureManoeuvre(step(.2, -.5)), false);
+  // The same step where drag is weak can only be an engine, and so is a clear one upwards.
+  assert.equal(isSureManoeuvre(step(.01, -.5)), true); assert.equal(isSureManoeuvre(step(.1, .6)), true);
+  // One odd public orbit is no out-and-back, unless it stands well out of the noise.
+  assert.equal(only(series(60, day => ({ a: 6928 - .03 * day + (day === 30 ? .06 : 0) }))).unsure, true);
+});
+
+test("a satellite without an engine gets no manoeuvres on its way down", () => {
+  const { sets } = history(0.02, () => 0, { from: 420, until: 200 }), rows = sets.t.map((time, k) => { const { line1, line2 } = invented({ time, revs: sets.n[k], i: 53 }); return { data_source: "spacetrack", tle_line1: line1, tle_line2: line2 }; });
+  const events = detectEvents(officialSets(rows, 99001).sets).events;
+  assert.ok(rows.length > 100); assert.deepEqual(events.filter(isSureManoeuvre), []);
+});
+
+test("a large tilt that is undone within days is another satellite in the record", () => {
+  const tilts = (di, back) => series(80, day => ({ a: 6928 - .03 * day, i: 53 + (day >= 30 && day < back ? di : 0) })).filter(event => event.kind === "plane");
+  const mixed = tilts(.14, 36);
+  assert.equal(mixed.length, 2); assert.ok(mixed.every(event => event.unsure && !isSureManoeuvre(event)));
+  // A small one, or one that stays, is a manoeuvre.
+  assert.ok(tilts(.05, 36).every(isSureManoeuvre)); assert.deepEqual(tilts(.14, 999).map(isSureManoeuvre), [true]);
+});
+
+test("a tilt has to stay, and steps against each other are only what is left of them", () => {
+  const tilts = tilt => series(80, day => ({ a: 6928 - .03 * day, i: 53 + tilt(day) })).filter(event => event.kind === "plane");
+  // One or two wrong orbits are not an engine, neither in the middle of the record nor at its end.
+  for (const wrong of [[30], [30, 31], [79]]) assert.ok(tilts(day => wrong.includes(Math.floor(day)) ? .012 : 0).every(event => !isSureManoeuvre(event)), `${wrong}`);
+  // After a real one the catalogue goes back to the old orbit for a day.
+  const [real, ...others] = tilts(day => day < 30 || (day >= 31 && day < 32) ? 0 : .04).filter(isSureManoeuvre);
+  assert.equal(others.length, 0); assert.ok(Math.abs(real.di - .04) < .002, `${real.di}`); assert.ok(real.start >= Date.UTC(2024, 0, 1) && real.end - real.start < 5 * DAY_MS);
+  // Two burns in the same direction are still two.
+  assert.equal(tilts(day => day < 30 ? 0 : day < 32 ? .02 : .04).filter(isSureManoeuvre).length, 2);
 });
 
 test("sudden drops below 300 km are drag, not manoeuvres", () => {

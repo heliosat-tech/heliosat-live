@@ -5,6 +5,10 @@
  * coefficient B = Cd·A/m the mean semi-major axis falls B·X metres per day, with
  *   X = <rho v^3> · a^2/mu · F · 86400,   F = (1 - w·a/v · cos i)^2,
  * where F accounts for an atmosphere that turns with the Earth.
+ *
+ * NRLMSIS 2.0 gives too much air when the Sun is very quiet: satellites between 250 and 620 km
+ * then lose about two thirds of what it says. The file carries the correction, measured on eight
+ * orbits by research/orbit_history/quiet_sun.mjs.
  */
 
 export const MU = 3.986004418e14;
@@ -28,22 +32,30 @@ export type DragTableFile = {
   };
   base: Packed; geometry: Packed; storm: Packed; daily: { shape: number[]; micro: number[] };
   accuracy: { daily_rms_percent: number; yearly_rms_percent: number; daily_p99_percent: number };
+  /** Correction for a quiet Sun: real density over NRLMSIS 2.0 at some values of F81, in full up to one altitude and gone at another. */
+  quiet?: { f81: number[]; factor: number[]; full_below_km: number; none_above_km: number; check: QuietCheck };
 };
+/** How far the falling rate was off over some years with the real Sun, on orbits that did not serve to fit the correction. */
+export type QuietCheck = { orbits: number; years: number; starts: number; median_error_percent: number; nine_in_ten_within_percent: number; uncorrected_median_error_percent: number };
 
 export type DragTable = {
   axes: DragTableFile["axes"];
   base: Float64Array; geometry: Float64Array; storm: Float64Array; daily: Float64Array;
   /** Geometry averaged over the local time of the node, for orbits that precess through all of them. */
   precessing: Float64Array;
+  quiet: { f81: readonly number[]; ln: readonly number[]; fullBelowKm: number; noneAboveKm: number; check: QuietCheck } | null;
 };
 
 /** Solar and geomagnetic drivers of one day: F10.7 of the previous day, its centred
  * 81-day mean, daily Ap, and the day of the year. */
 export type Air = { f107: number; f81: number; ap: number; doy: number };
 
+/** How the ballistic coefficient of a satellite changes as it comes down, for those that turn their panels edge-on
+ * in thick air: logarithm of the coefficient at each altitude, in increasing order. Only the differences count. */
+export type Turning = { altitudeKm: readonly number[]; ln: readonly number[]; /** Altitude at which the coefficient in use applies. */ at: number };
 /** `altitudeKm` is the mean altitude, a - 6378.137 km. `nodeTimeH` is the mean local
  * time of the ascending node; null averages over all of them. */
-export type Orbit = { altitudeKm: number; eccentricity: number; inclinationDeg: number; nodeTimeH: number | null };
+export type Orbit = { altitudeKm: number; eccentricity: number; inclinationDeg: number; nodeTimeH: number | null; turning?: Turning };
 
 const product = (values: readonly number[]) => values.reduce((a, b) => a * b, 1);
 
@@ -67,7 +79,10 @@ export function readDragTable(file: DragTableFile): DragTable {
     for (let t = 0; t < times; t++) sum += Math.exp(geometry[(i * times + t) * stride + rest]);
     precessing[i * stride + rest] = Math.log(sum / times);
   }
-  return { axes: a, base: milli(file.base), geometry, storm: milli(file.storm), daily: Float64Array.from(file.daily.micro, v => v / 1e6), precessing };
+  const q = file.quiet;
+  if (q && (q.f81.length < 2 || q.f81.length !== q.factor.length || !q.factor.every(v => v > 0) || !(q.none_above_km > q.full_below_km))) throw new Error("Unsupported drag table");
+  return { axes: a, base: milli(file.base), geometry, storm: milli(file.storm), daily: Float64Array.from(file.daily.micro, v => v / 1e6), precessing,
+    quiet: q ? { f81: q.f81, ln: q.factor.map(Math.log), fullBelowKm: q.full_below_km, noneAboveKm: q.none_above_km, check: q.check } : null };
 }
 
 /** Lower node and weight of the upper one, clamped to the table. */
@@ -82,6 +97,20 @@ function bracket(nodes: readonly number[], value: number): [number, number] {
 
 const wrap = (value: number, period: number) => ((value % period) + period) % period;
 
+const between = (nodes: readonly number[], values: readonly number[], value: number) => {
+  const [k, w] = bracket(nodes, value);
+  return (1 - w) * values[k] + w * values[k + 1];
+};
+/** The coefficient at this altitude over the one at the reference altitude; one for satellites that do not turn. */
+export const turned = ({ altitudeKm, turning }: Pick<Orbit, "altitudeKm" | "turning">) =>
+  turning ? Math.exp(between(turning.altitudeKm, turning.ln, altitudeKm) - between(turning.altitudeKm, turning.ln, turning.at)) : 1;
+
+/** Logarithm of the correction for a quiet Sun; zero when the Sun is active or the orbit is high. */
+function lnQuiet({ quiet }: DragTable, altitudeKm: number, f81: number): number {
+  if (!quiet || altitudeKm >= quiet.noneAboveKm) return 0;
+  return Math.min(1, (quiet.noneAboveKm - altitudeKm) / (quiet.noneAboveKm - quiet.fullBelowKm)) * between(quiet.f81, quiet.ln, f81);
+}
+
 /** Natural logarithm of the mean density (kg/m3) on a circular orbit at `altitudeKm`. */
 export function lnDensity(table: DragTable, altitudeKm: number, inclinationDeg: number, nodeTimeH: number | null, air: Air): number {
   const { axes } = table;
@@ -94,7 +123,7 @@ export function lnDensity(table: DragTable, altitudeKm: number, inclinationDeg: 
   const s0 = wrap(ms, 12), s1 = wrap(ms + 1, 12);
   const nf = axes.f81.length, np = axes.ap.length, na = axes.coarse_altitude_km.length, ncf = axes.coarse_f81.length, nt = axes.node_time_h.length;
 
-  let value = 0;
+  let value = lnQuiet(table, altitudeKm, air.f81);
   for (let x = 0; x < 2; x++) for (let y = 0; y < 2; y++) {
     const w = (x ? wa : 1 - wa) * (y ? wf : 1 - wf);
     if (w) value += w * ((1 - wp) * table.base[((ka + x) * nf + kf + y) * np + kp] + wp * table.base[((ka + x) * nf + kf + y) * np + kp + 1]);
@@ -125,7 +154,7 @@ export const altitudeFromRevolutions = (perDay: number) => (MU / (perDay * 2 * M
  * semi-major axis (m), `rounding` the drop of the eccentricity. */
 export function dragPerCoefficient(table: DragTable, orbit: Orbit, air: Air): { fall: number; rounding: number } {
   const a = semiMajorAxis(orbit.altitudeKm), e = orbit.eccentricity, v = Math.sqrt(MU / a);
-  const wind = (1 - EARTH_ROTATION * a / v * Math.cos(orbit.inclinationDeg * RAD)) ** 2 * DAY_S;
+  const wind = (1 - EARTH_ROTATION * a / v * Math.cos(orbit.inclinationDeg * RAD)) ** 2 * DAY_S * turned(orbit);
   if (e < CIRCULAR) return { fall: Math.exp(lnDensity(table, orbit.altitudeKm, orbit.inclinationDeg, orbit.nodeTimeH, air)) * v * a * wind, rounding: 0 };
   let fall = 0, rounding = 0;
   for (let k = 0; k < ORBIT_SAMPLES; k++) {

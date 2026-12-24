@@ -2,108 +2,62 @@ import { classifyL1SourceStatus, type SourceStatus } from '@/components/layout/s
 import { MissionControl } from '@/components/mission/MissionControl';
 import './mission.css';
 import '@/components/drag-forecast.css';
-import { SatelliteSelectionProvider } from '@/contexts/SatelliteSelectionContext';
-import { SatelliteConfigProvider } from '@/contexts/SatelliteConfigContext';
+import { FleetProvider } from '@/contexts/FleetContext';
 import { SatelliteWatchProvider } from '@/contexts/SatelliteWatchContext';
 import { DashboardSync } from '@/components/DashboardSync';
-import { fetchNoaaEphemerisData, fetchNoaaMagnetometerData, fetchNoaaPlasmaData } from '@/services/noaaSolarWindService';
 import { fetchNoaaAlerts } from '@/services/noaaAlertsService';
-import { fetchTleGroup, type CelesTrakResponse } from '@/services/celestrakService';
 import { buildL1ForecastPanelData } from '@/services/l1ForecastPanelService';
-import { fetchNoaaStormScales } from '@/services/noaaStormScalesService';
+import { fetchKpForecast, fetchNoaaStormScales } from '@/services/noaaStormScalesService';
 import { loadG3StudySummary } from '@/services/geomagneticStormStudySummaryService';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
 
-// The home is server-rendered on every navigation (force-dynamic). CelesTrak can be slow or
-// down — its service retries for ~12s — and must not hold the whole dashboard render hostage.
-// Cap the initial TLE fetch: if it overruns, render with an empty catalog and let the globe
-// hydrate from /api/tle client-side. The in-flight fetchTleGroup keeps running and populates
-// celestrakService's own cache, so the next render is warm.
-const TLE_RENDER_BUDGET_MS = 3_000;
-async function fetchTleForRender(): Promise<CelesTrakResponse> {
-  const fallback: CelesTrakResponse = {
-    isConnected: false,
-    lastUpdated: null,
-    errorMessage: 'CelesTrak slow — loading in background',
-    tles: [],
-    stale: false,
-  };
-  return Promise.race([
-    fetchTleGroup('stations'),
-    new Promise<CelesTrakResponse>(resolve => setTimeout(() => resolve(fallback), TLE_RENDER_BUDGET_MS)),
-  ]);
-}
-
+// The server brings the space weather. Everything about satellites is asked for by the browser, which knows which ones to show.
 export default async function Home() {
-  const [noaaMagData, noaaPlasmaData, noaaEphemerisData, noaaAlertsData, celestrakData, l1ForecastData, stormScalesData, g3StudySummary] = await Promise.all([
-    fetchNoaaMagnetometerData(),
-    fetchNoaaPlasmaData(),
-    fetchNoaaEphemerisData(),
+  const [alerts, l1, scales, kp, study] = await Promise.all([
     fetchNoaaAlerts(),
-    fetchTleForRender(),
     buildL1ForecastPanelData(),
     fetchNoaaStormScales(),
+    fetchKpForecast(),
     loadG3StudySummary(),
   ]);
 
-  const magneticAvailable = l1ForecastData.latest.bt !== null || l1ForecastData.latest.bz !== null;
-  const plasmaAvailable = l1ForecastData.latest.speed !== null || l1ForecastData.latest.density !== null;
-  const l1Status = classifyL1SourceStatus({
-    sampleTimeUtc: l1ForecastData.latest.sampleTimeUtc,
-    freshness: l1ForecastData.freshness,
-    magneticAvailable,
-    plasmaAvailable,
-  });
-
-  // Server snapshot for NOAA-backed sources. CelesTrak is appended by the client bridge so
-  // the one existing catalog fetch can reconcile a time-capped SSR result after hydration.
   const sources: SourceStatus[] = [
     {
       id: 'l1-solar-wind',
-      name: 'L1 Solar Wind',
-      status: l1Status,
-      lastUpdated: l1ForecastData.latest.sampleTimeUtc,
-      detail: l1ForecastData.sourceLabel ? `Live source: ${l1ForecastData.sourceLabel}` : l1ForecastData.warnings[0] ?? null,
+      name: 'Solar wind at L1',
+      status: classifyL1SourceStatus({
+        sampleTimeUtc: l1.latest.sampleTimeUtc,
+        freshness: l1.freshness,
+        magneticAvailable: l1.latest.bt !== null || l1.latest.bz !== null,
+        plasmaAvailable: l1.latest.speed !== null || l1.latest.density !== null,
+      }),
+      lastUpdated: l1.latest.sampleTimeUtc,
+      detail: l1.sourceLabel ?? l1.warnings[0] ?? null,
     },
     {
       id: 'noaa-alerts',
-      name: 'NOAA Alerts',
-      status: noaaAlertsData.isConnected ? 'connected' : 'offline',
-      lastUpdated: noaaAlertsData.lastUpdated,
-      detail: noaaAlertsData.errorMessage,
+      name: 'NOAA bulletins',
+      status: alerts.isConnected ? 'connected' : 'offline',
+      lastUpdated: alerts.lastUpdated,
+      detail: alerts.errorMessage,
     },
     {
       id: 'noaa-storm-scales',
-      name: 'NOAA Storm Scales (G/S/R)',
-      status: stormScalesData.observed === null
-        ? 'offline'
-        : stormScalesData.observed.observedAtUtc
-          ? 'connected'
-          : 'partial',
-      lastUpdated: stormScalesData.observed?.observedAtUtc ?? null,
-      detail: stormScalesData.errorMessage,
+      name: 'NOAA storm scales',
+      status: scales.observed === null ? 'offline' : scales.observed.observedAtUtc ? 'connected' : 'partial',
+      lastUpdated: scales.observed?.observedAtUtc ?? null,
+      detail: scales.errorMessage,
     },
   ];
 
   return (
-    <SatelliteSelectionProvider>
-      <SatelliteConfigProvider initialTleData={celestrakData}>
-        <SatelliteWatchProvider>
-          <DashboardSync />
-          <MissionControl
-            sources={sources}
-            observed={stormScalesData.observed}
-            l1={l1ForecastData}
-            study={g3StudySummary}
-            noaaMagData={noaaMagData}
-            noaaPlasmaData={noaaPlasmaData}
-            noaaEphemerisData={noaaEphemerisData}
-            noaaAlertsData={noaaAlertsData}
-          />
-        </SatelliteWatchProvider>
-      </SatelliteConfigProvider>
-    </SatelliteSelectionProvider>
+    <FleetProvider>
+      <SatelliteWatchProvider>
+        <DashboardSync />
+        <MissionControl sources={sources} observed={scales.observed} outlook={scales.outlook} kp={kp} l1={l1} study={study} alerts={alerts} />
+      </SatelliteWatchProvider>
+    </FleetProvider>
   );
 }

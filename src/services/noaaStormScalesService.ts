@@ -5,6 +5,7 @@
  *
  *   - noaa-scales.json        official current G/S/R + NOAA's own day-ahead outlook
  *   - planetary-k-index.json  the real planetary Kp time-series (defines observed G)
+ *   - planetary-k-index-forecast.json  the same series plus NOAA's forecast for the next three days
  *
  * Both are derived from instruments AT Earth (ground magnetometers for Kp, GOES at
  * GEO for X-ray -> R and protons -> S), i.e. exactly the "detected near Earth"
@@ -19,6 +20,7 @@ import {
 
 const SCALES_ENDPOINT = 'https://services.swpc.noaa.gov/products/noaa-scales.json';
 const KP_ENDPOINT = 'https://services.swpc.noaa.gov/products/noaa-planetary-k-index.json';
+const KP_FORECAST_ENDPOINT = 'https://services.swpc.noaa.gov/products/noaa-planetary-k-index-forecast.json';
 const REQUEST_TIMEOUT_MS = 8000;
 
 export interface ObservedStormScales {
@@ -163,6 +165,34 @@ export async function fetchPlanetaryKpSeries(): Promise<Array<{ ms: number; kp: 
   } catch {
     return [];
   }
+}
+
+/** Kp of one three-hour block. NOAA estimates the latest ones before it has every station. */
+export interface KpPoint {
+  ms: number;
+  kp: number;
+  kind: 'observed' | 'estimated' | 'predicted';
+}
+
+export function parseKpForecast(raw: unknown): KpPoint[] {
+  if (!Array.isArray(raw)) return [];
+  const points = new Map<number, KpPoint>();
+  for (const entry of raw) {
+    // Rows of named fields, or a header followed by plain rows, as NOAA has served them both ways.
+    const [time, value, kind] = Array.isArray(entry) ? entry
+      : [(entry as Record<string, unknown> | null)?.time_tag, (entry as Record<string, unknown> | null)?.kp, (entry as Record<string, unknown> | null)?.observed];
+    const kp = toNumberOrNull(value);
+    if (typeof time !== 'string' || kp === null || kp < 0 || kp > 9) continue;
+    if (kind !== 'observed' && kind !== 'estimated' && kind !== 'predicted') continue;
+    const ms = Date.parse(/[zZ]$/.test(time) ? time : `${time.replace(' ', 'T')}Z`);
+    if (Number.isFinite(ms)) points.set(ms, { ms, kp, kind });
+  }
+  return [...points.values()].sort((a, b) => a.ms - b.ms);
+}
+
+/** Kp of the last week and NOAA's forecast for the next three days. Empty when it cannot be read. */
+export async function fetchKpForecast(): Promise<KpPoint[]> {
+  return parseKpForecast(await fetchJson(KP_FORECAST_ENDPOINT).catch(() => null));
 }
 
 export async function fetchNoaaStormScales(): Promise<NoaaStormScalesResult> {

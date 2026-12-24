@@ -1,10 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ArrowRight, Satellite } from "lucide-react";
-import { orbitalPeriodMinutes, propagateSatelliteFromTle } from "@/services/satellitePropagationService";
+import { orbitalPeriodMinutes, propagateSatelliteFromTle, stillLocates } from "@/services/satellitePropagationService";
 import { getSubsolarPoint } from "@/services/solarPositionService";
 import type { SatelliteTLE } from "@/services/celestrakService";
-import { parseTle } from "@/lib/orbit-history";
+import { Rich } from "@/components/drag-forecast-results";
+import { altitudeOf } from "@/lib/current-orbit";
+import { height } from "@/lib/drag-words";
+import type { SatelliteSummary } from "@/lib/satellite-summary";
+import { doing, identity } from "@/lib/satellite-words";
+import type { Entry } from "@/lib/use-satellites";
 import { MissionLink } from "./MissionLink";
+import { Pending } from "./Pending";
+import { State } from "./State";
 
 const rad = Math.PI / 180;
 const size = 800;
@@ -110,37 +116,35 @@ function Planet({ tle, time, period }: { tle?: SatelliteTLE; time: number; perio
   </div>;
 }
 
-const metric = (n: number | null | undefined, digits: number, unit: string) =>
-  n == null || !Number.isFinite(n) ? "—" : <>{n.toFixed(digits)}<small>{unit}</small></>;
+const degrees = (value: number, positive: string, negative: string) => `${Math.abs(Math.round(value))}° ${value < 0 ? negative : positive}`;
 
-export function OrbitPanel({ tle, name, reference, loading, id, planner }: {
-  tle?: SatelliteTLE; name: string; reference: boolean; loading: boolean; id: number | null; planner: string;
-}) {
-  const [time, setTime] = useState(0);
+/** The satellite over the Earth right now, and what it is doing. */
+export function OrbitPanel({ id, name, tle, missing, entry }: { id: number; name: string; tle: SatelliteTLE | null; missing: boolean; entry: Entry<SatelliteSummary> | undefined }) {
+  const [time, setTime] = useState(0), summary = entry?.value ?? null;
   useEffect(() => {
     const first = setTimeout(() => setTime(Date.now()), 0);
     const interval = setInterval(() => { if (!document.hidden) setTime(Date.now()); }, 10_000);
     return () => { clearTimeout(first); clearInterval(interval); };
   }, []);
-  const epoch = tle ? parseTle(tle.line1, tle.line2)?.t : null;
-  const age = epoch && time ? (time - epoch) / 86_400_000 : Infinity;
-  const usable = age >= -1 && age <= 7 ? tle : undefined;
-  const period = usable ? orbitalPeriodMinutes(usable) : null;
+  const usable = tle && time && stillLocates(tle, new Date(time)) ? tle : undefined, period = usable ? orbitalPeriodMinutes(usable) : null;
   const point = usable ? propagateSatelliteFromTle(usable, new Date(time)) : null;
-  return <section className="mc-orbit mc-panel">
+  const altitude = summary ? null : altitudeOf(tle), facts = [
+    altitude !== null && ["Mean altitude", height(altitude)],
+    summary && ["Orbit", `${Math.round(summary.perigeeKm).toLocaleString("en-GB")} × ${height(summary.apogeeKm)}`],
+    summary && ["Inclination", `${summary.inclinationDeg.toFixed(1)}°`],
+    point?.velocityKmS && ["Speed", `${point.velocityKmS.toFixed(2)} km/s`],
+    period && ["One lap takes", `${Math.round(period)} min`],
+  ].filter((fact): fact is [string, string] => !!fact);
+  return <section className="mc-orbit mc-panel" aria-label={name}>
     <Planet tle={usable} time={time} period={period}/>
     <div className="mc-orbit-info">
-      <div className="mc-tag"><Satellite size={16}/> {reference ? "Reference satellite" : "Tracked satellite"}</div>
+      {summary && <State summary={summary}/>}
       <h2>{name}</h2>
-      <p className="mc-caption">NORAD {id ?? "—"} <span>·</span> {!time || (loading && !tle) ? "Loading orbit…" : !point?.positionAvailable
-        ? "Current orbit unavailable" : age > 2 ? `TLE ${Math.floor(age)} days old` : "SGP4 estimate"}</p>
-      <dl>
-        <div><dt>Altitude</dt><dd>{metric(point?.altitudeKm, 1, "km")}</dd></div>
-        <div><dt>Velocity</dt><dd>{metric(point?.velocityKmS, 2, "km/s")}</dd></div>
-        <div><dt>Inclination</dt><dd>{metric(point?.inclinationDeg, 2, "°")}</dd></div>
-        <div><dt>Orbit period</dt><dd>{metric(period, 1, "min")}</dd></div>
-      </dl>
-      <MissionLink href={planner} className="mc-button">Open drag forecast <ArrowRight size={16}/></MissionLink>
+      <p className="mc-caption">{identity(id, name, summary)}</p>
+      {summary ? <p className="mc-say"><Rich>{doing(summary)}</Rich></p> : <Pending id={id} entry={entry} missing={missing}/>}
+      {facts.length > 0 && <dl>{facts.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>}
+      {point?.latitude != null && point.longitude != null && point.altitudeKm != null && <p className="mc-caption">Right now it is {height(point.altitudeKm)} above {degrees(point.latitude, "N", "S")}, {degrees(point.longitude, "E", "W")}.</p>}
+      {!missing && <div className="mc-actions">{(!summary || summary.outlook) && <MissionLink href={`?view=forecast&sat=${id}`} className="mc-button is-main">Drag forecast</MissionLink>}{(summary || !entry?.failed) && <MissionLink href={`?view=analysis&sat=${id}`} className="mc-button">Orbit history</MissionLink>}</div>}
     </div>
   </section>;
 }

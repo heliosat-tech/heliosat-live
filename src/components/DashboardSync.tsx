@@ -2,108 +2,73 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createClient } from '@/lib/supabase/client';
-import { useSatelliteConfig } from '@/contexts/SatelliteConfigContext';
+import { useFleet } from '@/contexts/FleetContext';
 import { useSatelliteWatch } from '@/contexts/SatelliteWatchContext';
+import { joinAccount, toAccount } from '@/lib/fleet';
+import { useOrbits } from '@/lib/use-satellites';
 import { loadDashboardConfig, saveDashboardConfig } from '@/services/watchPersistenceService';
 
 const SAVE_DEBOUNCE_MS = 800;
+const RETRY_MS = 30_000;
 
 /**
- * Syncs the dashboard watch-list (tracked satellites + instruments/thresholds) with Supabase per
- * account. Renders nothing.
- *  - On sign-in: loads the user's saved config and hydrates both contexts. If the account has no
- *    row yet, it adopts whatever is currently loaded locally (migrates the localStorage cache up).
+ * Keeps the fleet and its alerts in the user's account. Renders nothing.
+ *  - On sign-in: brings the list of the account and adds what this browser had before signing in.
+ *    If the account cannot be read, nothing is changed or saved until it can.
  *  - On change (while signed in): debounced upsert to the user's row.
  *  - Signed out / no Supabase env: does nothing; the contexts keep their localStorage behaviour.
  */
 export function DashboardSync() {
   const supabase = useMemo(() => createClient(), []);
-  const { trackedTles, replaceTrackedTles } = useSatelliteConfig();
-  const { config, replaceConfig } = useSatelliteWatch();
+  const { items, owner, ready, replace } = useFleet();
+  const { config, hydrated, replaceConfig } = useSatelliteWatch();
+  const [userId, setUserId] = useState<string | null>(null), [attempt, setAttempt] = useState(0);
 
-  const [userId, setUserId] = useState<string | null>(null);
+  const orbits = useOrbits(useMemo(() => items.map(item => item.id), [items]));
 
-  // Latest values, read inside async effects without making them dependencies.
-  const trackedRef = useRef(trackedTles);
-  const configRef = useRef(config);
-  useEffect(() => {
-    trackedRef.current = trackedTles;
-    configRef.current = config;
-  }, [trackedTles, config]);
-
+  // Latest values, read after an answer arrives without asking again whenever they change.
+  const configRef = useRef(config), ownerRef = useRef(owner), orbitsRef = useRef(orbits);
+  useEffect(() => { configRef.current = config; ownerRef.current = owner; orbitsRef.current = orbits; }, [config, owner, orbits]);
   // Guards against the load→change→save loop and redundant writes.
-  const syncedUserRef = useRef<string | null>(null);
-  const lastSavedRef = useRef<string>('');
-  const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const syncedUserRef = useRef<string | null>(null), lastSavedRef = useRef('');
 
   // Track the authenticated user.
   useEffect(() => {
     if (!supabase) return;
     let active = true;
-
-    void supabase.auth.getUser().then(({ data }) => {
-      if (active) setUserId(data.user?.id ?? null);
-    });
-
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
-      setUserId(session?.user?.id ?? null);
-    });
-
-    return () => {
-      active = false;
-      subscription.unsubscribe();
-    };
+    void supabase.auth.getUser().then(({ data }) => { if (active) setUserId(data.user?.id ?? null); });
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => setUserId(session?.user?.id ?? null));
+    return () => { active = false; subscription.unsubscribe(); };
   }, [supabase]);
 
-  // Initial load (or local→account migration) whenever the signed-in user changes.
+  // Bring the list of the account once the one of this browser has been read.
   useEffect(() => {
-    if (!supabase || !userId) return;
-    let cancelled = false;
-
-    void (async () => {
-      const remote = await loadDashboardConfig(supabase, userId);
+    if (!supabase || !userId || !ready || !hydrated) return;
+    let cancelled = false, retry: ReturnType<typeof setTimeout> | undefined;
+    void loadDashboardConfig(supabase, userId).catch(() => ({ status: 'failed' as const })).then(saved => {
       if (cancelled) return;
-
-      const hasRemote = remote && (remote.tracked.length > 0 || Object.keys(remote.instruments).length > 0);
-      if (hasRemote) {
-        // Hydrate from the account; pre-set lastSaved so the save effect doesn't echo it back.
-        lastSavedRef.current = JSON.stringify({ tracked: remote!.tracked, instruments: remote!.instruments });
-        replaceTrackedTles(remote!.tracked);
-        replaceConfig(remote!.instruments);
-      } else {
-        // No saved row yet → adopt the current local state for this account.
-        const local = { tracked: trackedRef.current, instruments: configRef.current };
-        lastSavedRef.current = JSON.stringify(local);
-        if (local.tracked.length > 0 || Object.keys(local.instruments).length > 0) {
-          await saveDashboardConfig(supabase, userId, local);
-        }
-      }
+      if (saved.status === 'failed') { retry = setTimeout(() => setAttempt(n => n + 1), RETRY_MS); return; }
+      const own = ownerRef.current === null || ownerRef.current === userId, found = saved.status === 'found' ? saved : null;
+      lastSavedRef.current = found ? JSON.stringify(toAccount(found.items, found.config)) : '';
       syncedUserRef.current = userId;
-    })();
+      replaceConfig({ ...(own ? configRef.current : {}), ...found?.config });
+      replace(local => joinAccount(local, userId, found && found.items));
+    });
+    return () => { cancelled = true; clearTimeout(retry); };
+  }, [supabase, userId, ready, hydrated, attempt, replace, replaceConfig]);
 
-    return () => {
-      cancelled = true;
-    };
-  }, [supabase, userId, replaceTrackedTles, replaceConfig]);
-
-  // Debounced save on change, once the initial sync for this user is done.
+  // Debounced save on change, once the first answer for this user is in.
   useEffect(() => {
-    if (!supabase || !userId || syncedUserRef.current !== userId) return;
-
-    const payload = { tracked: trackedTles, instruments: config };
-    const serialized = JSON.stringify(payload);
+    if (!supabase || !userId || syncedUserRef.current !== userId || owner !== userId) return;
+    // A new orbit is no reason to write: only the list and its alerts are.
+    const serialized = JSON.stringify(toAccount(items, config));
     if (serialized === lastSavedRef.current) return;
-
-    if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
-    saveTimerRef.current = setTimeout(() => {
-      lastSavedRef.current = serialized;
-      void saveDashboardConfig(supabase, userId, payload);
+    const timer = setTimeout(() => {
+      void saveDashboardConfig(supabase, userId, toAccount(items, config, id => orbitsRef.current.get(id)?.value))
+        .then(done => { if (done) lastSavedRef.current = serialized; }, () => {});
     }, SAVE_DEBOUNCE_MS);
-
-    return () => {
-      if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
-    };
-  }, [supabase, userId, trackedTles, config]);
+    return () => clearTimeout(timer);
+  }, [supabase, userId, owner, items, config]);
 
   return null;
 }

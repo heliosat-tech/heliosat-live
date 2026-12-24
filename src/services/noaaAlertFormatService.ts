@@ -32,7 +32,7 @@ export interface HumanizedAlert {
   condition: string | null; // NOAA's own one-line condition sentence
   highlights: AlertHighlight[]; // a few key parsed fields (time window, peak value…)
   impacts: string | null; // NOAA "Potential Impacts" text, if present
-  relevance: string | null; // which orbit classes it matters for, in plain language
+  relevance: string | null; // what it does and to which orbits, in plain words
   issuedLabel: string | null; // formatted issue time
   issuedMs: number | null; // parsed issue time, for sorting / dedup
   dedupeKey: string; // groups NOAA's daily "continued" re-issues of the same alert product
@@ -123,36 +123,50 @@ function classify(text: string): { title: string; relevance: string | null; stro
   const t = text.toLowerCase();
   if (/electron/.test(t)) {
     return {
-      title: 'High-energy electron flux',
-      relevance: 'Mainly GEO/MEO — internal (deep-dielectric) charging risk to electronics.',
+      title: 'Energetic electrons',
+      relevance: 'They matter in high orbits, where they can charge the inside of a satellite and damage its electronics. Low orbits hardly notice them.',
       strong: /exceeded|1000|10000/.test(t),
     };
   }
   if (/proton|radiation storm|\bsep\b|solar energetic/.test(t)) {
     return {
-      title: 'Solar radiation (proton) storm',
-      relevance: 'All orbits, worst for polar LEO and high altitude — single-event upsets, added radiation dose, solar-array degradation.',
+      title: 'Radiation storm',
+      relevance: 'It reaches every orbit, above all the high ones and those that pass over the poles. It can upset electronics and wear out solar panels.',
       strong: true,
     };
   }
-  if (/k-?index|geomagnetic|storm|sudden impulse|aurora/.test(t)) {
+  if (/sudden impulse/.test(t)) {
+    return {
+      title: 'Gust of solar wind',
+      relevance: 'It has shaken the magnetic field of the Earth, and a storm may follow within hours.',
+      strong: false,
+    };
+  }
+  if (/k-?index of 4/.test(t)) {
+    return {
+      title: 'Unsettled magnetic field',
+      relevance: 'It is close to a storm, but below it. Satellites in low orbit hardly notice it.',
+      strong: false,
+    };
+  }
+  if (/k-?index|geomagnetic|storm|aurora/.test(t)) {
     return {
       title: 'Geomagnetic storm',
-      relevance: 'LEO — extra atmospheric drag and orbit-determination error; high-latitude GNSS/HF degradation.',
+      relevance: 'Satellites in low orbit meet more drag, so their predicted positions get worse. GPS and radio can fail near the poles.',
       strong: false,
     };
   }
   if (/x-?ray|flare|radio blackout|\br[1-5]\b/.test(t)) {
     return {
-      title: 'Solar flare / radio blackout',
-      relevance: 'Dayside HF radio blackout and possible GNSS/comms degradation; no direct effect on the spacecraft body.',
+      title: 'Solar flare',
+      relevance: 'Radio links can fail on the day side of the Earth, and GPS can get worse. It does not harm satellites.',
       strong: false,
     };
   }
   if (/radio emission|10\s?cm|tenflare|type (ii|iv)/.test(t)) {
     return {
       title: 'Solar radio burst',
-      relevance: 'Possible interference on radio links and GNSS during the event.',
+      relevance: 'It can interfere with radio links and GPS while it lasts.',
       strong: false,
     };
   }
@@ -218,9 +232,9 @@ export function humanizeNoaaAlert(alert: NoaaAlert): HumanizedAlert {
   const dedupeKey = messageCode ?? alert.product_id ?? title;
 
   // When does this reach / affect Earth? Prefer the bulletin's own onset and forecast window.
-  const onset = parseNoaaTime(getField(/^Begin Time$/i));
+  const onset = parseNoaaTime(getField(/^(Begin Time|Threshold Reached)$/i));
   const validFrom = parseNoaaTime(getField(/^Valid From$/i));
-  const validTo = parseNoaaTime(getField(/^Valid To$/i));
+  const validTo = parseNoaaTime(getField(/^(Valid To|Now Valid Until)$/i));
   const timing: AlertTiming | null = onset || validFrom || validTo
     ? {
         onsetIso: onset?.toISOString() ?? null,

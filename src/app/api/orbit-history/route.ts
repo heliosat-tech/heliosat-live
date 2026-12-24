@@ -11,7 +11,7 @@ export async function GET(request: Request) {
     // after() keeps a download running if the client leaves, so
     // it still lands in the cache instead of being cancelled halfway.
     const history = await getOrbitHistory(id, { keepAlive: work => after(work) });
-    return Response.json(history, { headers: { ...headers, "Cache-Control": history.stale ? "no-store" : "private, max-age=1800" } });
+    return Response.json(history, { headers: { ...headers, "Cache-Control": history.stale ? "no-store" : "public, max-age=1800, s-maxage=21600, stale-while-revalidate=604800" } });
   } catch (error) {
     const status = error instanceof HistoryError ? error.status : 500;
     const message = error instanceof HistoryError ? error.message : "The history could not be prepared.";

@@ -1,4 +1,6 @@
 import * as satellite from 'satellite.js';
+import { altitudeFromRevolutions } from '../lib/drag-model';
+import { DAY_MS, parseTle } from '../lib/orbit-history';
 import type { SatelliteTLE } from './celestrakService';
 
 export interface PropagatedSatelliteData {
@@ -74,6 +76,19 @@ export function propagateSatelliteFromTle(tle: SatelliteTLE, date: Date): Propag
   }
 
   return result;
+}
+
+/**
+ * Whether a public orbit still tells where its satellite is. A week after it was measured, nobody can tell where along
+ * it the satellite is. And in the last days of a satellite, the drag in its public orbit can be so wrong that within
+ * hours it takes the satellite tens of kilometres off its own height. The present orbits of all the active satellites
+ * below 2,000 km stay within 33 km of their highest and lowest points, because the Earth is flattened.
+ */
+export function stillLocates(tle: SatelliteTLE, date: Date): boolean {
+  const orbit = parseTle(tle.line1, tle.line2), age = orbit ? date.getTime() - orbit.t : Infinity;
+  if (!orbit || age < -DAY_MS || age > 7 * DAY_MS) return false;
+  const { altitudeKm } = propagateSatelliteFromTle(tle, date), mean = altitudeFromRevolutions(orbit.n), swing = (mean + 6378) * orbit.e;
+  return altitudeKm !== null && (mean + swing > 2000 || Math.abs(altitudeKm - mean) < swing + 40);
 }
 
 /**

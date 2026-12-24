@@ -8,6 +8,7 @@ const nextConfig: NextConfig = {
   // forecast (ML model) and historical heatmaps (OMNI/ACE archives) silently fall back to empty.
   outputFileTracingIncludes: {
     '/': ['./data/ml-model/model.json'],
+    '/api/satellite-summary': ['./public/research/drag/*.json'],
     '/api/console/corridor': ['./data/console/omni-archive.json', './data/console/ace-archive.json'],
     '/api/console/ml': ['./data/console/ml_metrics.json', './data/console/ml_data_split.json'],
     '/api/console/validation-data': ['./data/console/arrival.json', './data/console/timing.json', './data/console/ml_data_split.json'],

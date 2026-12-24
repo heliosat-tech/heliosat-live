@@ -18,6 +18,8 @@ export async function resolve(specifier, context, nextResolve) {
       if (existsSync(candidate)) return nextResolve(pathToFileURL(candidate).href, context);
     }
   }
+  // Next publishes this one without an entry for plain Node, which asks for the extension.
+  if (specifier === 'next/server') return nextResolve('next/server.js', context);
   if (specifier.startsWith('.') && !HAS_EXTENSION.test(specifier) && context.parentURL) {
     try {
       const basePath = fileURLToPath(new URL(specifier, context.parentURL));
