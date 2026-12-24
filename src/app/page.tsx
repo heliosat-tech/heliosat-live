@@ -8,19 +8,17 @@ import { DashboardSync } from '@/components/DashboardSync';
 import { fetchNoaaAlerts } from '@/services/noaaAlertsService';
 import { buildL1ForecastPanelData } from '@/services/l1ForecastPanelService';
 import { fetchKpForecast, fetchNoaaStormScales } from '@/services/noaaStormScalesService';
-import { loadG3StudySummary } from '@/services/geomagneticStormStudySummaryService';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
 
 // The server brings the space weather. Everything about satellites is asked for by the browser, which knows which ones to show.
 export default async function Home() {
-  const [alerts, l1, scales, kp, study] = await Promise.all([
+  const [alerts, l1, scales, kp] = await Promise.all([
     fetchNoaaAlerts(),
     buildL1ForecastPanelData(),
     fetchNoaaStormScales(),
     fetchKpForecast(),
-    loadG3StudySummary(),
   ]);
 
   const sources: SourceStatus[] = [
@@ -56,7 +54,7 @@ export default async function Home() {
     <FleetProvider>
       <SatelliteWatchProvider>
         <DashboardSync />
-        <MissionControl sources={sources} observed={scales.observed} outlook={scales.outlook} kp={kp} l1={l1} study={study} alerts={alerts} />
+        <MissionControl sources={sources} observed={scales.observed} outlook={scales.outlook} kp={kp} l1={l1} alerts={alerts} />
       </SatelliteWatchProvider>
     </FleetProvider>
   );

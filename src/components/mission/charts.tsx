@@ -1,16 +1,14 @@
 "use client";
 
 import { useMemo, useState, type PointerEvent, type ReactElement, type ReactNode } from "react";
-import { Area, Bar, ComposedChart, Line, ReferenceArea, ReferenceDot, ReferenceLine, Tooltip, XAxis, YAxis } from "recharts";
-import { axis, cursor, dateAxis, DAY_MS, grid, margin, Plot, scale, text, tight, Tip } from "@/components/chart-kit";
+import { Area, ComposedChart, Line, ReferenceArea, ReferenceDot, ReferenceLine, Tooltip, XAxis, YAxis } from "recharts";
+import { axis, cursor, dateAxis, DAY_MS, grid, margin, Plot, scale, text, Tip } from "@/components/chart-kit";
 import { altitudeFromRevolutions } from "@/lib/drag-model";
 import { fullDay, height, metres, tidy } from "@/lib/drag-words";
 import type { EventKind, HistoryPayload } from "@/lib/orbit-history";
 import type { SatelliteSummary } from "@/lib/satellite-summary";
 import { eventWords } from "@/lib/satellite-words";
-import type { SolarOutlook } from "@/lib/solar-outlook";
-import { clockOf, isAhead, levelOf, stormName, type WindPoint, type WindRow } from "@/lib/space-weather-words";
-import type { KpPoint } from "@/services/noaaStormScalesService";
+import { clockOf, type WindPoint, type WindRow } from "@/lib/space-weather-words";
 
 /* ---------- One satellite ---------- */
 
@@ -110,83 +108,30 @@ export function Levels({ level, letter, children }: { level: number | null; lett
   return <span className="mc-levels" role="img" aria-label={level === null ? "No data" : `Level ${level} of 5`}><b>{level === null ? "—" : `${letter}${level}`}</b>{[1, 2, 3, 4, 5].map(step => <i key={step} data-level={level !== null && step <= level ? level : 0}/>)}{children}</span>;
 }
 
-/** Kp comes in thirds and 5− (4.67) already counts as a storm, so the line goes just under it. */
-const BLOCK_MS = 3 * 3_600_000, STORM_KP = 4.5;
-const weekday = (ms: number) => new Date(ms).toLocaleDateString("en-GB", { timeZone: "UTC", weekday: "short", day: "numeric" });
-/** Kp of every three hours: the last week and what NOAA expects next. */
-export function KpChart({ points, now }: { points: KpPoint[]; now: number }) {
-  const [near, setNear] = useState<number | null>(null), days = new Map<string, number>(), next = points.findIndex(point => point.ms > now), split = next < 0 ? null : 100 * next / points.length;
-  for (const { ms } of points) days.set(weekday(ms), (days.get(weekday(ms)) ?? 0) + 1);
-  const follow = (event: PointerEvent<HTMLDivElement>) => { const box = event.currentTarget.getBoundingClientRect(); setNear(Math.max(0, Math.min(points.length - 1, Math.floor(points.length * (event.clientX - box.left) / box.width)))); };
-  const point = near === null ? null : points[near];
-  return <div className="mc-kp">
-    <p className="df-axis">Kp index, one bar every three hours</p>
-    <div className="mc-kp-plot" role="img" aria-label={`Kp index of the last week, at most ${Math.max(0, ...points.filter(p => !isAhead(p, now)).map(p => p.kp)).toFixed(1)}, and forecast for the next three days, at most ${Math.max(0, ...points.filter(p => isAhead(p, now)).map(p => p.kp)).toFixed(1)}`}>
-      {[3, 6, 9].map(kp => <span key={kp} className="mc-kp-line" style={{ bottom: `${kp / 9 * 100}%` }}><em>{kp}</em></span>)}
-      <span className="mc-kp-line is-storm" style={{ bottom: `${STORM_KP / 9 * 100}%` }}><small>Storm</small></span>
-      <div className="mc-kp-bars" onPointerMove={follow} onPointerLeave={() => setNear(null)}>
-        {split !== null && <u style={{ left: `${split}%` }}/>}
-        {points.map((bar, k) => <i key={bar.ms} style={{ height: `${Math.max(1.5, bar.kp / 9 * 100)}%` }} data-level={levelOf(bar.kp)} data-kind={isAhead(bar, now) ? "predicted" : bar.kind} className={k === near ? "is-on" : ""}/>)}
-        {point && near !== null && <div className={`chart-tooltip ${near > points.length * 0.6 ? "is-left" : ""}`} style={{ left: `${100 * (near + 0.5) / points.length}%` }}><strong>{weekday(point.ms)}, {clockOf(point.ms)}–{clockOf(point.ms + BLOCK_MS)} UTC</strong>
-          <span>Kp {point.kp.toFixed(1)}, {stormName(levelOf(point.kp))}</span><span>{isAhead(point, now) ? "Forecast by NOAA" : point.kind === "estimated" ? "First estimate" : "Measured"}</span></div>}
-      </div>
-    </div>
-    <div className="mc-kp-days" aria-hidden="true">{[...days].map(([label, blocks]) => <span key={label} style={{ flex: blocks }}>{blocks > 4 && <>{label.split(" ")[0]}<small> {label.split(" ")[1]}</small></>}</span>)}</div>
-    <div className="df-legend"><span className="df-key"><i data-kind="past"/>Measured</span><span className="df-key"><i data-kind="next"/>Forecast by NOAA</span><span className="df-key"><i data-kind="storm"/>Storm, from Kp 5 up</span></div>
-  </div>;
-}
-
-type SunRow = { day: number; seen: number | null; next: number | null; ap: number | null; apNext: number | null };
-/** Solar flux and geomagnetic activity: the last two months and NOAA's forecast. */
-export function SunChart({ solar }: { solar: SolarOutlook }) {
-  const { observed, forecast } = solar, rows = new Map<number, SunRow>(), row = (day: number) => { const found = rows.get(day) ?? { day, seen: null, next: null, ap: null, apNext: null }; rows.set(day, found); return found; };
-  const from = observed ? Date.parse(observed.start) / DAY_MS : 0, last = observed ? from + observed.f107.length - 1 : 0;
-  observed?.f107.forEach((value, k) => { if (from + k > last - 60) Object.assign(row(from + k), { seen: value, ap: observed.ap[k] }); });
-  const start = forecast ? Date.parse(forecast.start) / DAY_MS : 0;
-  forecast?.f107.forEach((value, k) => { const day = row(start + k); day.next = value; if (day.ap === null) day.apNext = forecast.ap[k]; });
-  const data = [...rows.values()].sort((a, b) => a.day - b.day), join = data.findLast(item => item.seen !== null);
-  if (data.length < 2) return null;
-  if (join && join.next === null) join.next = join.seen;
-  const first = data[0].day, end = data[data.length - 1].day, flux = data.flatMap(item => [item.seen ?? [], item.next ?? []].flat()), aps = data.flatMap(item => item.ap ?? item.apNext ?? []);
-  const sync = { data, syncId: "mc-sun", syncMethod: "value" as const }, today = join ? <ReferenceLine x={join.day + 0.5} stroke="var(--muted-foreground)" strokeDasharray="4 4"/> : null;
-  return <>
-    <div className="df-legend"><span className="df-key"><i data-kind="ink"/>Measured</span><span className="df-key"><i/>Forecast by NOAA</span></div>
-    <p className="df-axis">Solar flux F10.7 (sfu)</p>
-    <Plot size={170} label="Solar flux F10.7 of the last two months and forecast for the next 45 days"><ComposedChart {...sync} margin={margin}>{grid}{dateAxis(first - 0.5, end + 0.5, 7)}
-      <YAxis {...axis} {...scale(Math.min(...flux), Math.max(...flux), 3)} width={46}/>{today}
-      <Tooltip cursor={cursor} content={<Tip<SunRow> title={item => fullDay(item.day)} rows={item => [{ label: item.seen !== null ? "F10.7" : "F10.7, forecast", value: `${Math.round(item.seen ?? item.next ?? NaN)} sfu` }]}/>}/>
-      <Line dataKey="next" stroke="var(--df-main)" strokeWidth={2} dot={false} activeDot={false} isAnimationActive={false}/>
-      <Line dataKey="seen" stroke="var(--df-ink)" strokeWidth={2} dot={false} activeDot={false} isAnimationActive={false}/>
-    </ComposedChart></Plot>
-    <p className="df-axis">Geomagnetic activity, daily Ap</p>
-    <Plot size={110} label="Daily Ap index of the last two months and forecast for the next 45 days"><ComposedChart {...sync} margin={tight} barGap={0}>{grid}<XAxis hide type="number" dataKey="day" domain={[first - 0.5, end + 0.5]}/>
-      <YAxis {...axis} {...scale(0, Math.max(20, ...aps), 2)} width={46}/>{today}
-      <Tooltip cursor={cursor} content={<Tip<SunRow> title={item => fullDay(item.day)} rows={item => [{ label: item.ap !== null ? "Ap" : "Ap, forecast", value: String(Math.round(item.ap ?? item.apNext ?? NaN)) }]}/>}/>
-      <Bar dataKey="ap" stackId="ap" fill="var(--df-ink)" fillOpacity={.75} radius={[1.5, 1.5, 0, 0]} isAnimationActive={false}/>
-      <Bar dataKey="apNext" stackId="ap" fill="var(--df-main)" radius={[1.5, 1.5, 0, 0]} isAnimationActive={false}/>
-    </ComposedChart></Plot></>;
-}
-
 const WIND = {
   bz: { title: "Magnetic field towards the south or the north, Bz (nT)", name: "Bz", unit: "nT", digits: 1 }, speed: { title: "Speed of the wind (km/s)", name: "Speed", unit: "km/s", digits: 0 },
 } as const;
 type WindField = keyof typeof WIND;
 const clockAt = (day: number) => clockOf(Math.round(day * 1440) * 60_000);
 
-/** One reading of the solar wind. The south, which is what brings storms, is shaded. */
-function WindPlot({ field, points, x, marks, top = margin.top, title, label }: {
-  field: WindField; points: WindPoint[]; x: ReactElement; marks?: ReactNode; top?: number; title: (day: number) => string; label?: (day: number, name: string) => string;
+/** One reading of the solar wind. The south, which is what brings storms, is shaded. As in the rest of the page, what has
+ * already happened is white and what is still to come is amber. */
+function WindPlot({ field, points, now = Infinity, x, marks, top = margin.top, title, label }: {
+  field: WindField; points: WindPoint[]; now?: number; x: ReactElement; marks?: ReactNode; top?: number; title: (day: number) => string; label?: (day: number, name: string) => string;
 }) {
   const { title: heading, name, unit, digits } = WIND[field], values = points.flatMap(point => point.value ?? []), south = field === "bz";
   if (values.length < 2) return <><p className="df-axis">{heading}</p><p className="df-hint">There are no readings to show.</p></>;
   const low = Math.min(...values), high = Math.max(...values), [from, to] = south ? [Math.min(low, -2), Math.max(high, 2)] : [low, high];
+  const last = points.findLastIndex(point => point.day <= now), below = (value: number | null) => south && value !== null ? Math.min(0, value) : null;
+  const data = points.map((point, k) => { const seen = k <= last ? point.value : null, next = k >= last ? point.value : null; return { ...point, seen, next, seenSouth: below(seen), nextSouth: below(next) }; });
+  const parts = [{ key: "seen", color: "var(--df-ink)", shade: .17 }, { key: "next", color: "var(--df-main)", shade: .22 }];
   return <><p className="df-axis">{heading}</p>
-    <Plot size={180} label={`${heading}, between ${low.toFixed(digits)} and ${high.toFixed(digits)}`}><ComposedChart data={south ? points.map(point => ({ ...point, south: point.value === null ? null : Math.min(0, point.value) })) : points} margin={{ ...margin, top }}>{grid}{x}
+    <Plot size={180} label={`${heading}, between ${low.toFixed(digits)} and ${high.toFixed(digits)}`}><ComposedChart data={data} margin={{ ...margin, top }}>{grid}{x}
       <YAxis {...axis} {...scale(from, to, 4)} width={46}/>{marks}
       {south && <ReferenceLine y={0} stroke="var(--muted-foreground)"/>}
       <Tooltip cursor={cursor} content={<Tip<WindPoint> title={point => title(point.day)} rows={point => point.value === null ? [] : [{ label: label?.(point.day, name) ?? name, value: `${point.value.toFixed(digits)} ${unit}` }]}/>}/>
-      {south && <Area dataKey="south" stroke="none" fill="var(--df-main)" fillOpacity={.22} isAnimationActive={false} activeDot={false}/>}
-      <Line dataKey="value" stroke="var(--df-main)" strokeWidth={points.length > 800 ? 1.25 : 1.75} dot={false} activeDot={false} connectNulls={false} isAnimationActive={false}/>
+      {south && parts.map(({ key, color, shade }) => <Area key={key} dataKey={`${key}South`} stroke="none" fill={color} fillOpacity={shade} isAnimationActive={false} activeDot={false}/>)}
+      {parts.map(({ key, color }) => <Line key={key} dataKey={key} stroke={color} strokeWidth={points.length > 800 ? 1.25 : 1.75} dot={false} activeDot={false} connectNulls={false} isAnimationActive={false}/>)}
     </ComposedChart></Plot></>;
 }
 
@@ -194,8 +139,8 @@ function WindPlot({ field, points, x, marks, top = margin.top, title, label }: {
 export function WindChart({ rows, now: nowMs, field }: { rows: WindRow[]; now: number; field: WindField }) {
   const points = useMemo(() => rows.map(row => ({ day: row.t / DAY_MS, value: row[field] })), [rows, field]);
   const from = points[0]?.day ?? 0, to = points[points.length - 1]?.day ?? 0, now = nowMs / DAY_MS;
-  const halves = Array.from({ length: Math.max(0, Math.floor(to * 48) - Math.ceil(from * 48) + 1) }, (_, k) => (Math.ceil(from * 48) + k) / 48), ticks = halves.length > 7 ? halves.filter(tick => Math.round(tick * 48) % 2 === 0) : halves;
-  return <WindPlot field={field} points={points} top={20} title={day => `${clockAt(day)} UTC`} label={(day, name) => day > now ? `${name}, on its way` : name}
+  const halves = Array.from({ length: Math.max(0, Math.floor(to * 48) - Math.ceil(from * 48) + 1) }, (_, k) => (Math.ceil(from * 48) + k) / 48), ticks = (halves.length > 7 ? halves.filter(tick => Math.round(tick * 48) % 2 === 0) : halves).filter(tick => tick - from > 5 / 1440 && to - tick > 5 / 1440);
+  return <WindPlot field={field} points={points} now={now} top={20} title={day => `${clockAt(day)} UTC`} label={(day, name) => day > now ? `${name}, on its way` : name}
     x={<XAxis {...axis} type="number" dataKey="day" domain={[from, to]} ticks={ticks} tickFormatter={clockAt} height={24}/>}
     marks={to > now && <><ReferenceArea x1={now} x2={to} fill="var(--foreground)" fillOpacity={.05} stroke="none" ifOverflow="hidden"/>
       {now > from && <ReferenceLine x={now} stroke="var(--muted-foreground)" strokeDasharray="4 4" label={{ value: "Now", position: "top", ...text }}/>}</>}/>;

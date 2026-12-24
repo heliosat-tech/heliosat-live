@@ -6,6 +6,7 @@
  *   - noaa-scales.json        official current G/S/R + NOAA's own day-ahead outlook
  *   - planetary-k-index.json  the real planetary Kp time-series (defines observed G)
  *   - planetary-k-index-forecast.json  the same series plus NOAA's forecast for the next three days
+ *   - planetary_k_index_1m.json  NOAA's estimate of the Kp of the last hours, minute by minute
  *
  * Both are derived from instruments AT Earth (ground magnetometers for Kp, GOES at
  * GEO for X-ray -> R and protons -> S), i.e. exactly the "detected near Earth"
@@ -21,6 +22,7 @@ import {
 const SCALES_ENDPOINT = 'https://services.swpc.noaa.gov/products/noaa-scales.json';
 const KP_ENDPOINT = 'https://services.swpc.noaa.gov/products/noaa-planetary-k-index.json';
 const KP_FORECAST_ENDPOINT = 'https://services.swpc.noaa.gov/products/noaa-planetary-k-index-forecast.json';
+const KP_MINUTES_ENDPOINT = 'https://services.swpc.noaa.gov/json/planetary_k_index_1m.json';
 const REQUEST_TIMEOUT_MS = 8000;
 
 export interface ObservedStormScales {
@@ -190,9 +192,35 @@ export function parseKpForecast(raw: unknown): KpPoint[] {
   return [...points.values()].sort((a, b) => a.ms - b.ms);
 }
 
+const KP_BLOCK_MS = 3 * 3_600_000;
+/**
+ * NOAA leaves out the block that has just ended until it has worked it out, which can take hours. Its estimate minute by
+ * minute starts from zero in each block and only grows, so the last minute stands for the whole block. In the block under
+ * way it can only raise what NOAA expected.
+ */
+export function completeKp(points: readonly KpPoint[], minutes: unknown): KpPoint[] {
+  const blocks = new Map(points.map(point => [point.ms, point]));
+  if (!points.length || !Array.isArray(minutes)) return [...points];
+  const latest = new Map<number, { ms: number; kp: number }>();
+  for (const entry of minutes as (Record<string, unknown> | null)[]) {
+    const time = entry?.time_tag, kp = toNumberOrNull(entry?.estimated_kp);
+    if (typeof time !== 'string' || kp === null || kp < 0 || kp > 9) continue;
+    const ms = Date.parse(/[zZ]$/.test(time) ? time : `${time.replace(' ', 'T')}Z`), start = Math.floor(ms / KP_BLOCK_MS) * KP_BLOCK_MS;
+    if (Number.isFinite(ms) && ms > (latest.get(start)?.ms ?? -Infinity)) latest.set(start, { ms, kp });
+  }
+  for (const [start, { ms, kp }] of latest) {
+    const known = blocks.get(start), ended = ms >= start + KP_BLOCK_MS - 5 * 60_000;
+    if (known?.kind === 'observed') continue;
+    if (ended) blocks.set(start, { ms: start, kp, kind: 'estimated' });
+    else if (known && kp > known.kp) blocks.set(start, { ...known, kp });
+  }
+  return [...blocks.values()].sort((a, b) => a.ms - b.ms);
+}
+
 /** Kp of the last week and NOAA's forecast for the next three days. Empty when it cannot be read. */
 export async function fetchKpForecast(): Promise<KpPoint[]> {
-  return parseKpForecast(await fetchJson(KP_FORECAST_ENDPOINT).catch(() => null));
+  const [blocks, minutes] = await Promise.all([KP_FORECAST_ENDPOINT, KP_MINUTES_ENDPOINT].map(url => fetchJson(url).catch(() => null)));
+  return completeKp(parseKpForecast(blocks), minutes);
 }
 
 export async function fetchNoaaStormScales(): Promise<NoaaStormScalesResult> {

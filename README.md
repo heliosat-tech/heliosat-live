@@ -7,7 +7,7 @@ A public website about what atmospheric drag does to a satellite. For any satell
 | `/` | What is happening to one satellite, what drag will do to it in the coming weeks, what it has done lately and whether there is a storm. Without a list of satellites it shows the ISS as an example. |
 | `/?view=satellites` | The satellites that the user follows, with what each one is doing, its altitude, what drag takes and when it would fall. Also where they are on the globe, a layer with the density of the air (250 to 800 km) and space-weather alerts. |
 | `/?view=forecast&sat=25544` | The drag forecast of a satellite in orbit, or of one in design: altitude loss, time left in orbit, the delta-v or propellant to hold its altitude, the five-year rule, other altitudes and a storm like the one of May 2024. |
-| `/?view=weather` | Storm levels now and in the next days, the Kp index, the solar wind on its way, solar activity and the NOAA bulletins. |
+| `/?view=weather` | Whether there is a storm and what comes next, beside the Sun as it looks now. Then what that does to the drag of any satellite over days, weeks and years, what it costs each one in the list, the solar wind on its way and the NOAA bulletins. |
 | `/?view=analysis&sat=25544` | Every public orbit of a satellite, how its drag follows the Sun, and its manoeuvres one by one. |
 
 The list of satellites and the alerts are kept in the browser, and in the account of whoever signs in. Administrators can open `/console`, which keeps its own LEO research module. The public views use no private mission archives.
@@ -21,6 +21,16 @@ Every satellite below 1,500 km in a near-circular orbit gets a forecast. [`drag-
 3. For any other satellite, the usual value of a random sample. The ranges of the forecast grow to cover how far it can be off.
 
 The user can always enter the mass and the frontal area instead. The forecast then follows the density table with NOAA's 45-day outlook, and beyond that with the Sun of each of the last six solar cycles.
+
+## From the Sun to drag
+
+The space-weather view keeps a satellite at its present altitude, so that whatever changes in its drag is up to the Sun. [`drag-ahead.ts`](src/lib/drag-ahead.ts) works it out with the same density table over three spans:
+
+- **Days**, with the Kp index that NOAA gives every three hours. The upper air takes hours to heat up and to cool down, so each value counts the storms of the 24 hours before it.
+- **Weeks**, with the daily F10.7 and Ap of NOAA's 45-day outlook.
+- **Years**, with what the Sun did from this same point in each of the last six cycles.
+
+We compared it with 18 satellites without engines from 2010 to 2026. In ordinary storms it was right within a fifth. In the strongest ones (Ap above 100) satellites only lost about 60% of what the model says, so the extra drag is lowered by that much. When a forecast is missing, the page says that it repeats the last 27 days instead.
 
 ## Data files of the drag forecast
 
@@ -43,6 +53,8 @@ They are in `public/research/drag/`. The first three are copies of the ones in t
 | `/api/orbit-history?id=25544` | Its public orbits, one per day, and the manoeuvres found in them. Each server process keeps them for six hours. If a refresh fails, a copy of up to seven days is marked as stale. |
 | `/api/tle?ids=25544,41335` | The present orbit of up to 60 satellites. CelesTrak is asked at most every two hours for each one. |
 | `/api/solar-outlook` | Observed solar activity and the NOAA forecasts. Each source fails on its own. |
+| `/api/space-weather` | The solar wind of the last week, the one that NOAA's model expects in the coming days, the reason for its storm forecast and when the picture of the Sun was taken, in about 2 kB. Each source fails on its own. |
+| `/api/sun-image` | The latest picture of the Sun in ultraviolet. It comes from NASA's SDO or, when it fails, from NOAA's GOES, and the browsers of the visitors never ask them. |
 | `/api/density` | Density of the air every 15 minutes for the layer of the globe. It is unavailable when its inputs do not cover what the model needs. |
 
 ## Data sources
@@ -53,6 +65,8 @@ They are in `public/research/drag/`. The first three are copies of the ones in t
 | Past orbits | [SatChecker](https://satchecker.cps.iau.org/), IAU CPS |
 | Solar wind before it reaches the Earth, and the position of the spacecraft that measure it | NOAA SWPC, [RTSW](https://services.swpc.noaa.gov/json/rtsw/) |
 | Storm scales, Kp index, bulletins, 45-day and solar-cycle forecasts | [NOAA SWPC](https://services.swpc.noaa.gov/) |
+| Solar wind of the last week and its forecast with WSA-ENLIL | [NOAA SWPC](https://www.swpc.noaa.gov/products/wsa-enlil-solar-wind-prediction) |
+| Picture of the Sun | Courtesy of [NASA/SDO](https://sdo.gsfc.nasa.gov/) and the AIA, EVE, and HMI science teams, or [NOAA GOES SUVI](https://www.swpc.noaa.gov/products/goes-solar-ultraviolet-imager-suvi) |
 | Observed F10.7 and Ap | [GFZ Potsdam](https://kp.gfz.de/en/data) |
 
 ## Known limitations
@@ -135,6 +149,9 @@ src/
 │   ├── drag-forecast.ts         # Measures the drag of a satellite and looks ahead
 │   ├── drag-source.ts           # Which drag to use when it cannot be measured
 │   ├── satellite-summary.ts     # What a satellite is doing, in a few figures
+│   ├── drag-ahead.ts            # What storms and the solar cycle do to drag at a fixed altitude
+│   ├── drag-tracks.ts           # The rows of the chart that goes from the Sun to drag
+│   ├── space-weather-feed.ts    # Reads the feeds of the solar wind
 │   └── *-words.ts               # The sentences that the pages show, apart so that they can be tested
 └── services/                    # NOAA, CelesTrak, SGP4 and research pipelines
 ```

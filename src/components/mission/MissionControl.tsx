@@ -11,7 +11,6 @@ import { latestKpOf } from "@/lib/space-weather-words";
 import { useLiveForecast } from "@/lib/use-live-forecast";
 import { useStormNotifications } from "@/lib/use-storm-notifications";
 import { useOrbits } from "@/lib/use-satellites";
-import type { G3StudySummary } from "@/services/geomagneticStormStudySummaryService";
 import type { L1ForecastPanelData } from "@/services/l1ForecastPanelService";
 import type { NoaaAlertsResponse } from "@/services/noaaAlertsService";
 import type { KpPoint, NoaaOutlookDay, ObservedStormScales } from "@/services/noaaStormScalesService";
@@ -29,12 +28,12 @@ const Fleet = dynamic(() => import("./Fleet").then(module => module.Fleet), { lo
 const SpaceWeather = dynamic(() => import("./SpaceWeather").then(module => module.SpaceWeather), { loading: Loading });
 const OrbitHistory = dynamic(() => import("./OrbitHistory").then(module => module.OrbitHistory), { loading: Loading });
 
-type Props = { sources: SourceStatus[]; observed: ObservedStormScales | null; outlook: NoaaOutlookDay[]; kp: KpPoint[]; l1: L1ForecastPanelData; study: G3StudySummary | null; alerts: NoaaAlertsResponse };
+type Props = { sources: SourceStatus[]; observed: ObservedStormScales | null; outlook: NoaaOutlookDay[]; kp: KpPoint[]; l1: L1ForecastPanelData; alerts: NoaaAlertsResponse };
 /** Name of each view, and a shorter one for phones. */
 const VIEWS = { overview: ["Overview", "Overview"], satellites: ["My satellites", "Satellites"], forecast: ["Drag forecast", "Forecast"], weather: ["Space weather", "Weather"], analysis: ["Orbit history", "History"] } as const;
 type View = keyof typeof VIEWS;
 
-export function MissionControl({ sources, observed, outlook, kp, l1, study, alerts }: Props) {
+export function MissionControl({ sources, observed, outlook, kp, l1, alerts }: Props) {
   const fleet = useFleet(), { config } = useSatelliteWatch(), search = useSearchParams(), router = useRouter(), { items, selected, ready, select } = fleet;
   const tab = search.get("view") ?? "", view: View = Object.hasOwn(VIEWS, tab) ? tab as View : "overview";
   // Notifications of strong storms have to work in every view, so they live here.
@@ -99,7 +98,7 @@ export function MissionControl({ sources, observed, outlook, kp, l1, study, aler
       {view === "overview" && (satellite ? <Overview satellite={satellite} example={example} onAdd={item => fleet.add(item)} orbits={orbits} live={live} observed={observed} outlook={outlook} kp={kp}/> : <Loading/>)}
       {view === "satellites" && <Fleet orbits={orbits} live={env} alerts={active}/>}
       {view === "forecast" && <DragForecast/>}
-      {view === "weather" && <SpaceWeather live={live} observed={observed} outlook={outlook} kp={kp} alerts={alerts} study={study} notifications={notifications} fleet={items}/>}
+      {view === "weather" && <SpaceWeather live={live} observed={observed} outlook={outlook} kp={kp} alerts={alerts} notifications={notifications} fleet={items} selected={selected}/>}
       {view === "analysis" && (satellite ? <OrbitHistory key={satellite.id} satellite={satellite} orbits={orbits}/> : <Loading/>)}
     </main>
   </div>;

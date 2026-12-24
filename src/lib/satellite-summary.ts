@@ -26,6 +26,8 @@ export type SatelliteSummary = {
   /** Day of the latest public orbit and the day this was worked out, counted from 1970-01-01 UTC. */
   day: number; today: number;
   altitudeKm: number; perigeeKm: number; apogeeKm: number; inclinationDeg: number;
+  /** Mean local time (h) at which it crosses the equator northwards. Summaries kept from before this was here do not have it. */
+  nodeTimeH?: number | null;
   state: SatelliteState;
   /** Altitude gained (km) in the last 30 days and in the last year. Null when the record is shorter than that. */
   month: number | null; year: number | null;
@@ -84,6 +86,7 @@ export function summarise({ history, table, solar, usual, row, live, now, partia
   return {
     version: 1, id, name: row?.[1] ?? kind?.name ?? publicName(history.name) ?? `NORAD ${id}`, model: kind?.model ?? null, massKg: row?.[3] ?? kind?.massKg ?? null,
     day: Math.floor(fit.day), today: sun.today, altitudeKm: round(orbit.altitudeKm, 6), perigeeKm: round(fit.perigeeKm, 5), apogeeKm: round(fit.apogeeKm, 5), inclinationDeg: round(orbit.inclinationDeg, 5),
+    nodeTimeH: orbit.nodeTimeH === null ? null : round(orbit.nodeTimeH, 4),
     state, month, year, lowered: fit.lowered === null || out === "far" ? null : round(fit.lowered, 3), stopped: fit.stopped === null || out === "far" ? null : Math.floor(fit.stopped), track, boosts: out === "far" ? null : fit.boosts, climbed: fit.climbed === null || out === "far" ? null : Math.floor(fit.climbed),
     events: (out === "far" ? [] : history.events).filter(isSureManoeuvre).slice(-EVENTS).reverse().map(({ kind, start, end, da, di }) => ({ kind, start: Math.floor(start / DAY_MS), end: Math.floor(end / DAY_MS), da: da ?? null, di: di ?? null })),
     drag: estimate && { source: estimate.source, coefficient: round(estimate.coefficient, 3), spread: estimate.spread === null ? null : round(estimate.spread, 3), method: fit.method },

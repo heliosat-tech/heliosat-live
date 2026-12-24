@@ -5,6 +5,8 @@ import type { ReactElement } from "react";
 import { CartesianGrid, ResponsiveContainer, XAxis } from "recharts";
 import { monthYear, shortDay } from "@/lib/drag-words";
 
+export { niceStep, scale } from "@/lib/chart-scale";
+
 export const DAY_MS = 86_400_000;
 
 export type TipRow = { label: string; value: string };
@@ -26,16 +28,6 @@ export const margin = { top: 10, right: 12, bottom: 0, left: 0 }, tight = { ...m
 export const text = { fontSize: 11, fill: "var(--foreground)" };
 /** Labels that can land on a line carry an edge of the background colour. */
 export const halo = { ...text, stroke: "var(--card)", strokeWidth: 4, paintOrder: "stroke" };
-
-/** Round tick values, about `count` steps between both ends. */
-export function niceStep(span: number, count: number) {
-  const raw = Math.max(span, 1e-9) / count, power = 10 ** Math.floor(Math.log10(raw));
-  return [1, 2, 2.5, 5, 10].map(factor => factor * power).find(step => step >= raw * 0.999)!;
-}
-export function scale(low: number, high: number, count = 4) {
-  const step = niceStep(high - low, count), from = Math.floor(low / step + 1e-6), to = Math.max(from + 1, Math.ceil(high / step - 1e-6));
-  return { domain: [from * step, to * step] as [number, number], ticks: Array.from({ length: to - from + 1 }, (_, k) => Number(((from + k) * step).toPrecision(10))) };
-}
 
 /** First of January of each year inside the range, thinned to at most eight. */
 function yearTicks(from: number, to: number) {
