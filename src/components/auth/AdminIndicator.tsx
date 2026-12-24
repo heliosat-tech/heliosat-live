@@ -62,8 +62,8 @@ export function AdminIndicator() {
 
   return (
     <div
-      aria-label="Usuario administrador"
-      title="Usuario administrador"
+      aria-label="Administrator"
+      title="Administrator"
       className="flex h-10 items-center gap-2 rounded-full border border-emerald-400/30 bg-emerald-400/10 px-4 text-sm font-medium text-emerald-100 shadow-[0_0_20px_rgba(52,211,153,0.12)]"
     >
       <ShieldCheck className="h-4 w-4 text-emerald-300" aria-hidden="true" />

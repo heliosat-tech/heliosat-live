@@ -100,7 +100,7 @@ export const SatelliteConfigProvider: React.FC<ProviderProps> = ({ children, ini
 
   const filteredTles = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return q ? tleData.tles.filter(t => t.name.toLowerCase().includes(q)) : tleData.tles;
+    return q ? tleData.tles.filter(t => t.name.toLowerCase().includes(q) || noradId(t).includes(q.replace(/^norad\s*/, ''))) : tleData.tles;
   }, [tleData.tles, search]);
 
   const trackedKeys = useMemo(() => {

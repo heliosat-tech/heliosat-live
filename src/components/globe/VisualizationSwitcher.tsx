@@ -1,9 +1,9 @@
 "use client";
 import React, { useState, useEffect, useMemo } from 'react';
-import { Globe2, Orbit, Settings2, Sun, TriangleAlert } from 'lucide-react';
+import { Globe2, Layers, Orbit, Settings2, Sun, TriangleAlert } from 'lucide-react';
+import { DensityLegend, useDensityLayer } from './DensityLayer';
 import { GlobeView } from './GlobeView';
 import { SunEarthView } from './SunEarthView';
-import { SatelliteConfigModal } from './SatelliteConfigModal';
 import { propagateSatelliteFromTle, orbitalPeriodMinutes } from '@/services/satellitePropagationService';
 import type { NoaaServiceResponse, NoaaEphemerisData, NoaaMagnetometerData, NoaaPlasmaData } from '@/services/noaaSolarWindService';
 import { useSatelliteSelection } from '@/contexts/SatelliteSelectionContext';
@@ -35,7 +35,7 @@ const GlobeFailureNotice: React.FC<{ message: string }> = ({ message }) => (
         <TriangleAlert className="h-5 w-5" aria-hidden="true" />
       </div>
       <div className="text-[10px] font-mono uppercase tracking-widest text-amber-300">
-        Earth Orbit View Unavailable
+        Earth orbit View Unavailable
       </div>
       <p className="mt-2 text-xs leading-relaxed text-slate-400">
         {message}
@@ -74,6 +74,8 @@ class GlobeRenderBoundary extends React.Component<
 
 export const VisualizationSwitcher: React.FC<Props> = ({ noaaMagData, noaaPlasmaData, noaaEphemerisData, className = '' }) => {
   const [viewMode, setViewMode] = useState<ViewMode>('earth');
+  const [densityOn, setDensityOn] = useState(false);
+  const density = useDensityLayer(densityOn && viewMode === 'earth');
   // Stable initial value so SSR and the first client render match (avoids a
   // hydration mismatch); the real clock is set right after mount.
   const [propagationTime, setPropagationTime] = useState(0);
@@ -141,12 +143,10 @@ export const VisualizationSwitcher: React.FC<Props> = ({ noaaMagData, noaaPlasma
 
   return (
     <>
-      {/* Modal (renders at fixed overlay level) */}
-      <SatelliteConfigModal />
 
       <div className={`flex h-full min-h-0 min-w-0 flex-col gap-2 ${className}`}>
         {/* Slim toolbar: view mode + satellite config button */}
-        <div className="flex min-w-0 shrink-0 items-center gap-2 overflow-x-auto">
+        <div className="mc-globe-tools flex min-w-0 shrink-0 items-center gap-2">
 
           {/* View mode toggle */}
           <div className="flex bg-slate-800/50 border border-slate-700/50 rounded-md overflow-hidden">
@@ -163,7 +163,7 @@ export const VisualizationSwitcher: React.FC<Props> = ({ noaaMagData, noaaPlasma
                 {mode === 'earth' ? (
                   <>
                     <Globe2 className="w-3 h-3" aria-hidden="true" />
-                    Earth Orbit
+                    Earth orbit
                   </>
                 ) : (
                   <>
@@ -179,11 +179,11 @@ export const VisualizationSwitcher: React.FC<Props> = ({ noaaMagData, noaaPlasma
           {viewMode === 'earth' && (
             <button
               onClick={openModal}
-              className="flex items-center gap-2 px-3 py-1.5 bg-slate-800/50 border border-slate-700/50 rounded-md text-[10px] font-mono text-slate-400 hover:text-slate-200 hover:border-slate-600/70 transition-colors"
+              className="mc-manage flex items-center gap-2 px-3 py-1.5 bg-slate-800/50 border border-slate-700/50 rounded-md text-[10px] font-mono text-slate-400 hover:text-slate-200 hover:border-slate-600/70 transition-colors"
               title={catalogStatus}
             >
               <Settings2 className="w-3 h-3" aria-hidden="true" />
-              Configure Satellites
+              Manage fleet
             </button>
           )}
 
@@ -199,10 +199,13 @@ export const VisualizationSwitcher: React.FC<Props> = ({ noaaMagData, noaaPlasma
               } disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:text-slate-500`}
             >
               <Orbit className="w-3 h-3" aria-hidden="true" />
-              Orbit Path
+              Orbit path
             </button>
           )}
 
+          {viewMode === 'earth' && <button className="mc-layer" type="button" aria-pressed={densityOn} onClick={() => setDensityOn(value => !value)}>
+            <Layers size={14}/> Density
+          </button>}
           {/* Satellite count badge */}
           {viewMode === 'earth' && (
             <span className="text-[10px] font-mono text-slate-600 ml-auto">
@@ -211,11 +214,15 @@ export const VisualizationSwitcher: React.FC<Props> = ({ noaaMagData, noaaPlasma
           )}
         </div>
 
+        {densityOn && viewMode === 'earth' && <DensityLegend {...density} craft={selectedTrackedTle
+          ? propagated[trackedTles.findIndex(tle => getSatelliteKey(tle) === getSatelliteKey(selectedTrackedTle))]
+          : undefined}/>}
         {/* Main visualization */}
-        <div className="relative min-h-0 min-w-0 flex-1 overflow-hidden rounded-lg border border-slate-700/50 bg-[#020617]">
+        <div className="mc-world relative min-h-0 min-w-0 flex-1 overflow-hidden rounded-lg border border-slate-700/50 bg-[#020617]">
           {viewMode === 'earth' ? (
             <GlobeRenderBoundary>
               <GlobeView
+                density={density.layer}
                 tles={trackedTles}
                 propagatedSatellites={propagated}
                 orbitPaths={orbitPaths}

@@ -16,7 +16,7 @@ const robotoMono = Roboto_Mono({
 
 export const metadata: Metadata = {
   title: "HelioSat Mission Control",
-  description: "Real-time satellite and space weather telemetry dashboard.",
+  description: "Track orbits, explore drag scenarios and monitor space weather for your satellites.",
 };
 
 export default function RootLayout({

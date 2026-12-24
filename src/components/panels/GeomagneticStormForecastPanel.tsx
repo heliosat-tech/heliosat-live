@@ -58,7 +58,7 @@ async function showStormNotification(event: GeomagneticSevereEvent) {
     icon: '/icon.svg',
     badge: '/icon.svg',
     tag: 'heliosat-g3-storm',
-    data: { url: '/' },
+    data: { url: '/?view=weather' },
   };
 
   if ('serviceWorker' in navigator) {
@@ -270,7 +270,7 @@ export const GeomagneticStormForecastPanel: React.FC<GeomagneticStormForecastPan
   );
 
   return (
-    <GlassCard title="Real-time Geomagnetic Storm Forecast" className="h-full" bodyClassName="p-3" headerClassName="pr-12">
+    <GlassCard title="Geomagnetic storm forecast" className="h-full" bodyClassName="p-3" headerClassName="pr-12">
       <div className="flex min-h-0 flex-col gap-3">
         <section className={`rounded-xl border p-4 ${style.border} ${style.bg}`} role={event ? 'alert' : undefined}>
           <div className="flex items-start justify-between gap-3">
@@ -279,7 +279,7 @@ export const GeomagneticStormForecastPanel: React.FC<GeomagneticStormForecastPan
             </div>
             <ForecastInfo study={study} />
           </div>
-          <div className="mt-2 flex flex-wrap items-start justify-between gap-3">
+          <div className="mc-peak mt-2 flex items-start justify-between gap-3">
             <div className="min-w-0">
               <h3 className={`text-lg font-semibold leading-tight ${feedNotFresh || lowCoverage ? 'text-amber-200' : style.text}`}>{headline}</h3>
               <p className="mt-1 text-[11px] leading-relaxed text-slate-400">

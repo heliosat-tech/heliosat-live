@@ -38,7 +38,7 @@ function earthNowPoint(forecast: L1ForecastSeriesPoint[], nowMs: number): L1Fore
     if (point.t <= nowMs) arrived = point;
     else break;
   }
-  return arrived ?? forecast[0] ?? null;
+  return arrived;
 }
 
 const Drivers: React.FC<{ speed: number | null; bz: number | null; bt: number | null; density: number | null }> = ({ speed, bz, bt, density }) => (
@@ -78,20 +78,20 @@ export const MissionHeadlineBar: React.FC<MissionHeadlineBarProps> = ({ l1, obse
   const forecastStyle = styleForLevel(l1.latest.gLevel);
 
   return (
-    <div className="flex flex-wrap items-stretch overflow-hidden rounded-lg border border-slate-800 bg-slate-950/50">
+    <div className="mc-readings flex flex-wrap items-stretch overflow-hidden rounded-lg border border-slate-800 bg-slate-950/50">
       {/* ============ NOW AT EARTH (observed, real) ============ */}
       {/* Prominent observed G */}
       <div className={`flex min-w-[12rem] flex-1 items-center gap-3 border-l-2 px-4 py-2.5 ${hasObserved ? gStyle.chip : 'border-l-slate-700 bg-slate-950/40'}`}>
         <span className={`inline-flex h-2.5 w-2.5 rounded-full ${hasObserved ? gStyle.dot : 'bg-slate-600'}`} />
         <div className="min-w-0">
           <div className="flex items-center gap-1.5 font-mono text-[8px] uppercase tracking-widest text-slate-500">
-            <Globe2 className="h-3 w-3" aria-hidden="true" /> En la Tierra · ahora
+            <Globe2 className="h-3 w-3" aria-hidden="true" /> Observed at Earth
           </div>
           <div className={`mt-0.5 truncate font-mono text-lg font-semibold leading-tight ${hasObserved ? gStyle.text : 'text-slate-400'}`}>
-            {hasObserved ? `${gObserved!.code} · ${gObserved!.label}` : 'Sin datos'}
+            {hasObserved ? `${gObserved!.code} · ${gObserved!.label}` : 'No data'}
           </div>
           <div className="font-mono text-[8px] uppercase tracking-widest text-slate-500">
-            {observed?.latestKp != null ? `Kp ${observed.latestKp.toFixed(1)} · ` : ''}observado {clockUtc(observed?.observedAtUtc ?? null)}
+            {observed?.latestKp != null ? `Kp ${observed.latestKp.toFixed(1)} · ` : ''}{clockUtc(observed?.observedAtUtc ?? null)}
           </div>
         </div>
       </div>
@@ -99,7 +99,7 @@ export const MissionHeadlineBar: React.FC<MissionHeadlineBarProps> = ({ l1, obse
       {/* Solar wind arriving at Earth now (L1 propagated) */}
       <div className="flex min-w-0 flex-1 items-center border-l border-slate-800/70 px-4 py-2.5">
         <div className="min-w-0">
-          <div className="font-mono text-[8px] uppercase tracking-widest text-slate-500">Viento solar · llegando</div>
+          <div className="font-mono text-[8px] uppercase tracking-widest text-slate-500">Solar wind · arriving</div>
           <div className="mt-0.5"><Drivers speed={earth?.speed ?? null} bz={earth?.bz ?? null} bt={earth?.bt ?? null} density={earth?.density ?? null} /></div>
         </div>
       </div>
@@ -109,7 +109,7 @@ export const MissionHeadlineBar: React.FC<MissionHeadlineBarProps> = ({ l1, obse
       <div className="flex min-w-0 flex-1 items-center border-l-2 border-slate-700/80 px-4 py-2.5">
         <div className="min-w-0">
           <div className="flex items-center gap-1.5 font-mono text-[8px] uppercase tracking-widest text-slate-500">
-            <Radio className="h-3 w-3" aria-hidden="true" /> En L1 · ahora
+            <Radio className="h-3 w-3" aria-hidden="true" /> Measured at L1
           </div>
           <div className="mt-0.5"><Drivers speed={l1.latest.speed} bz={l1.latest.bz} bt={l1.latest.bt} density={l1.latest.density} /></div>
         </div>
@@ -118,17 +118,17 @@ export const MissionHeadlineBar: React.FC<MissionHeadlineBarProps> = ({ l1, obse
       {/* Forecast G implied by the current L1 wind (muted: it's a prediction) */}
       <div className="flex min-w-0 flex-1 items-center border-l border-slate-800/70 px-4 py-2.5">
         <div className="min-w-0">
-          <div className="font-mono text-[8px] uppercase tracking-widest text-slate-500">Pronóstico G · próxima parcela</div>
+          <div className="font-mono text-[8px] uppercase tracking-widest text-slate-500">Next arrival · estimate</div>
           <div className="mt-0.5 flex flex-wrap items-center gap-2">
             <span className="inline-flex items-center gap-1 rounded border border-slate-700/70 bg-slate-950/50 px-1.5 py-0.5 font-mono text-[11px]">
               <span className={`h-1.5 w-1.5 rounded-full ${forecastStyle.dot}`} />
-              <span className={forecastStyle.text}>{l1.latest.gCode} · {forecastStyle.word}</span>
+              <span className={forecastStyle.text}>{l1.latest.kp == null || l1.freshness !== 'fresh' ? 'Unavailable' : `${l1.latest.gCode} · ${forecastStyle.word}`}</span>
             </span>
             {l1.latest.transitMinutes != null && (
-              <span className="whitespace-nowrap font-mono text-[10px] text-cyan-300/80">llega ~{l1.latest.transitMinutes.toFixed(0)} min</span>
+              <span className="whitespace-nowrap font-mono text-[10px] text-cyan-300/80">in ~{l1.latest.transitMinutes.toFixed(0)} min</span>
             )}
           </div>
-          <div className="font-mono text-[7px] uppercase tracking-widest text-slate-600">señal puntual · alerta G3+ exige ≥10 min sostenidos</div>
+          <div className="font-mono text-[7px] uppercase tracking-widest text-slate-600">G3+ alerts require a sustained signal for 10 min</div>
         </div>
       </div>
 
@@ -136,7 +136,7 @@ export const MissionHeadlineBar: React.FC<MissionHeadlineBarProps> = ({ l1, obse
       {observed && (
         <div className="flex items-center border-l border-slate-800/70 px-4 py-2.5">
           <div>
-            <div className="mb-1 font-mono text-[8px] uppercase tracking-widest text-slate-500">Escalas NOAA</div>
+            <div className="mb-1 font-mono text-[8px] uppercase tracking-widest text-slate-500">NOAA scales</div>
             <div className="flex gap-1.5">
               <ScaleChip kind="S" level={observed.s.level} />
               <ScaleChip kind="R" level={observed.r.level} />

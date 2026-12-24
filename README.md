@@ -1,12 +1,25 @@
 # HelioSat Mission Control
 
-> **This MVP does not use mock, synthetic, interpolated, or forecasted data.**
+A satellite workspace for space weather, orbital tracking and drag planning. Observations, SGP4 positions, inferred events and research scenarios have different sources and time horizons. Use the estimates for exploration and validate them with operator data before making operational decisions.
 
-A real-time aerospace telemetry dashboard for monitoring live space weather and satellite positions. Every value shown is sourced directly from live external APIs or computed via physics-based algorithms from real orbital data. If a source is unavailable, the dashboard displays "Unavailable" or "Not available" — it never fills gaps with synthetic values.
+| View | Purpose |
+|---|---|
+| `/` | Current orbit, observed storm scale, L1 readings, estimated altitude loss and recent orbital events. An empty watchlist shows the ISS as a reference without saving it. |
+| `/?view=satellites` | Manage tracked satellites, edit instrument thresholds and explore the Earth and Sun–Earth views. Density adds a model layer between 250 and 800 km. |
+| `/?view=forecast&sat=25544` | Inspect an in-orbit satellite. The 45-day drag estimate excludes future boosts. Switch to In design to compare altitudes, fuel budgets, re-entry and a May 2024 storm scenario. Plans stay in browser storage. Copy link includes the numerical settings. |
+| `/?view=weather` | Inspect L1 measurements, expected arrivals, G3+ browser notifications and NOAA alerts. The live feed is checked every minute while Mission Control is open. |
+| `/?view=analysis` | Explore daily mean altitudes and inferred events, model checks and source diagnostics. Mean altitudes and instantaneous SGP4 heights use different reference surfaces. |
 
-This statement describes the public dashboard. The authenticated Internal Console now also contains a clearly separated, versioned **experimental** LEO density/drag research module. Its retrospective observations, experimental point forecasts, explicit persistence assumptions and generic drag scenarios are labelled as different evidence classes and are never exposed as public operational data.
+The authenticated Internal Console retains its separate versioned LEO research module. The public views use no private mission archives.
 
----
+## Research integration
+
+The standalone model in `src/lib/` follows HelioSat research revision `84170c1`. Its three browser inputs in `public/research/drag/` contain a reduced density model, historical solar indices and a satellite catalogue. Refresh them together with their numerical reference tests. Keep raw research files and account records separate.
+
+- `/api/orbit-history?id=25544` validates a numeric NORAD ID and reduces public SatChecker elements to daily orbits and inferred events. Requests share a six-hour memory cache per server process. An older copy up to seven days old is marked stale if refresh fails. An orbit more than 30 days old cannot start a forecast.
+- `/api/solar-outlook` combines observed GFZ indices with NOAA SWPC 45-day and cycle forecasts. Missing daily inputs are interpolated in the model. Where the forecast is unavailable the last solar rotation repeats. Long-term scenarios replay six past cycles. The uncertainty band describes retrospective errors.
+- `/api/density` estimates neutral mass density from GFZ indices every 15 minutes using [NRLMSISE-00](src/lib/density-model-source/README.md). This is separate from the drag planner's orbit-averaged NRLMSIS 2.0 table. The layer is unavailable if inputs do not meet the model's coverage requirements.
+- Run `npm test` with Node 22.18+ for the TypeScript service suite and the Python-independent numerical checks. Then run `npm run typecheck` and `npm run build`.
 
 ## Data Sources
 
@@ -45,31 +58,13 @@ If SGP4 propagation fails for a satellite (e.g., TLE is too old or degenerate), 
 
 ---
 
-## Hard Rules Enforced Throughout the Codebase
-
-- ❌ No `Math.random()` anywhere
-- ❌ No mock or synthetic data files
-- ❌ No hardcoded fake numerical values (solar wind speed, altitude, velocity, etc.)
-- ❌ No interpolation of missing data points
-- ❌ No smoothing of time series
-- ❌ No extrapolation or forecasting from current conditions
-- ❌ No artificial risk scores or storm scenarios
-- ❌ No `|| 'fallback-string'` masking of absent API fields (fields are exposed as `null`)
-- ✅ Missing values explicitly shown as **"Not available"**
-- ✅ Failed sources explicitly shown as **"Unavailable"**
-- ✅ Disconnected modules explicitly shown as **"Not connected"**
-
----
-
 ## Known Limitations
 
-- **Live refresh boundaries**: Solar-wind inputs are refreshed on server navigation. Satellite positions use a 1-second `setInterval` running `satellite.js` locally; a client-side CelesTrak recovery updates the shared catalog/status without adding another upstream poll loop.
+- **Live refresh boundaries**: The 3D globe propagates satellite positions every second. The overview samples every ten seconds and hides positions from elements over seven days old. The dashboard requests new server observations every five minutes while visible.
 - **SGP4 accuracy**: SGP4 is the standard orbital model for NORAD TLEs. It is accurate for low-to-medium Earth orbit over short time spans. It does not account for atmospheric drag beyond the TLE epoch or high-precision manoeuvre modelling.
 - **Inclination extraction**: `inclinationDeg` is taken from `satrec.inclo` (stored in radians by `satellite.js`), which is the direct TLE field — not computed from the propagated position.
 - **L1 Monitor Marker**: The L1 position shown in the 3D view remains a **conceptual indicator** at a fixed Sun-facing point; that visual marker does not consume the measured RTSW spacecraft ephemeris used by the propagation pipeline.
 - **Solar wind and B-field vectors**: These are rendered in the 3D scene only when real NOAA data is available. Direction and magnitude are qualitative visual aids — they are not precision-scaled physical vectors.
-- **Forecast Module**: Entirely disabled. No synthetic forecast is generated. The panel will remain in a "not connected" state until a real NOAA/NASA forecast endpoint is integrated.
-- **Mobile**: The layout is desktop-first. Tablet is usable. Mobile screens may have horizontal overflow.
 - **CelesTrak groups**: `stations` is fetched by default; `weather`, `starlink`, and `active` can be selected from the satellite configuration UI. The current TLE path cannot represent newly cataloged six-digit objects, so an OMM migration is still required for complete future catalog coverage.
 
 ---
@@ -84,8 +79,8 @@ If SGP4 propagation fails for a satellite (e.g., TLE is too old or degenerate), 
 ### Install
 
 ```bash
-cd HelioSAT
-npm install
+cd heliosat-live
+npm ci
 ```
 
 ### Run (development)
