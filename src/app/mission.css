@@ -231,6 +231,8 @@ main > .mc-lead { margin: 2px 2px -2px; font-size: 16px; }
 .mc-fleet small { display: block; margin-top: 1px; font-size: 12.5px; line-height: 1.45; color: var(--muted-foreground); }
 .mc-fleet td b { font-weight: 520; white-space: nowrap; }
 .mc-cell-altitude { display: flex; align-items: center; gap: 12px; }
+.mc-fleet td .mc-cell-range { white-space: normal; }
+.mc-cell-range + small { white-space: nowrap; }
 .mc-cell-name { display: flex; align-items: center; gap: 7px; }
 .mc-cell-name svg { flex: none; color: var(--sun); }
 .mc-ghost { height: 330px; margin-top: 16px; border-radius: 9px; background: linear-gradient(90deg, #171c22 30%, #1e242c 50%, #171c22 70%) 0 0 / 300% 100%; animation: wait 1.8s linear infinite; }
@@ -566,7 +568,7 @@ main > .mc-lead { margin: 2px 2px -2px; font-size: 16px; }
   .mc .df-beside > div:last-child { padding-top: 24px; }
   .mc-fleet-detail { grid-column: 2; grid-row: 1 / span 2; position: sticky; top: 14px; max-height: calc(100vh - 28px); overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--input) transparent; }
 }
-@media (min-width: 1200px) and (max-width: 1370px) { .mc-fleet :is(th, td) { padding-inline: 9px; } .mc-spark { display: none; } }
+@media (min-width: 1200px) and (max-width: 1370px) { .mc-fleet :is(th, td) { padding-inline: 9px; } .mc-fleet tbody th { min-width: 124px; } .mc-spark { display: none; } }
 @media (max-width: 1230px) { .mc main, .mc-bar { width: 94%; } }
 @media (max-width: 1120px) {
   .mc-bar { flex-wrap: wrap; gap: 0 20px; padding-top: 12px; }

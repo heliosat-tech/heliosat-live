@@ -18,7 +18,7 @@ Every satellite below 1,500 km in a near-circular orbit gets a forecast. [`drag-
 
 1. The drag measured on its own public orbits, between boosts or in the last weeks when it is coming down on its own.
 2. For a Starlink that never stops thrusting, what others of its generation lost at the same height once they stopped.
-3. For any other satellite, the usual value of a random sample. The ranges of the forecast grow to cover how far it can be off.
+3. For any other satellite, the usual value of a random sample. The ranges of the forecast grow to cover how far it can be off. The list of satellites marks these figures as those of a typical satellite. It also happens with any other satellite while the archive of past orbits does not answer.
 
 The user can always enter the mass and the frontal area instead. The forecast then follows the density table with NOAA's 45-day outlook, and beyond that with the Sun of each of the last six solar cycles.
 
@@ -87,7 +87,7 @@ The links of the emails lead to [`/auth/callback`](src/app/auth/callback/route.t
 
 ## Known limitations
 
-- **Mean altitude and height right now are different things.** The mean altitude comes from how many laps a day a satellite makes. The height of the moment comes from SGP4 over the real shape of the Earth and changes along each lap.
+- **Mean altitude and height right now are different things.** The mean altitude comes from how many laps a day a satellite makes. The height of the moment comes from SGP4 over the real shape of the Earth and changes along each lap. When it changes by more than 200 km, the list gives the lowest and the highest point, because most of the drag comes from the lowest part.
 - **Positions.** The globe moves the satellites every second and the overview every ten. Neither places a satellite whose last public orbit is more than a week old, or whose orbit has gone tens of kilometres off its own height, which happens just before a re-entry.
 - **Manoeuvres.** Only changes that show in the public orbits can be found. Against the logs that some operators publish, 87% of the altitude changes that we list are real, and we see a bit less than half of the ones that they made.
 - **Elongated or high orbits.** There is no drag forecast for them, and the page says so.

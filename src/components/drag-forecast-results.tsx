@@ -12,6 +12,7 @@ import {
   between, duration, durationRange, fallLead, force, fullDay, height, inScenarios, likelihood, mass, massRange, metres, metresRange, monthYear, pastLead, propellantLead, reserveOf, sourceOf, speed, speedRange,
   tidy, tradeLead, unlessSame, verdict,
 } from "@/lib/drag-words";
+import { rangeOf } from "@/lib/satellite-words";
 import type { SolarOutlook } from "@/lib/solar-outlook";
 
 const sentence = (text: string) => text[0].toUpperCase() + text.slice(1);
@@ -132,7 +133,7 @@ export function History({ past, fit, name, id, sun, link = true }: Pick<Context,
     : "it corrects its orbit too often, or has been up for too little time, to measure it.";
   // Without any month to draw, there would only be the activity of the Sun, which is already on the chart above.
   if (!link && !months.length) return <Card title="How does its drag follow the Sun?" lead={`We cannot tell from its past, because ${why}`}/>;
-  return <Card title={link ? "Its history so far" : "How does its drag follow the Sun?"} lead={<Rich>{pastLead(past, fit.share >= 0.5, sun.today)}</Rich>}>
+  return <Card title={link ? "Its history so far" : "How does its drag follow the Sun?"} lead={<Rich>{pastLead(past, fit.share >= 0.5, sun.today, rangeOf({ altitudeKm: fit.orbit.altitudeKm, perigeeKm: fit.perigeeKm, apogeeKm: fit.apogeeKm }) !== null)}</Rich>}>
     <div className={link ? undefined : "df-beside"}><div><div className="df-legend">{months.length > 0 && <><Key kind="dot">Measured from its public orbit</Key>{odd && <Key kind="ring">Odd month, probably because it was manoeuvring</Key>}<Key kind="line">Our model</Key></>}{past.quiet && <Key kind="shade">The two years compared above</Key>}</div>
     <HistoryChart past={past} months={months} altitude={link}/></div><div>
     <p className="df-foot">An active Sun heats the upper atmosphere, which swells. The satellite then meets more air and comes down faster. {months.length > 0 && "That is why the second line goes down when the first one goes up. "}It also comes down faster the lower it flies. F10.7 is the usual measure of how active the Sun is, the radio signal it emits at 10.7 cm.</p>

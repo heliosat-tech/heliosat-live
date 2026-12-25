@@ -1,15 +1,18 @@
 /** The current public orbit of a satellite, next to the archive of its past ones. The archive can take a minute to answer
  * or be days behind, and CelesTrak gives the present orbit at once. */
-import { altitudeFromRevolutions } from "./drag-model";
+import { altitudeFromRevolutions, EARTH_RADIUS_KM } from "./drag-model";
 import { buildHistory, DAY_MS, parseTle, type HistoryPayload } from "./orbit-history";
 
 export type CurrentTle = { name: string; line1: string; line2: string };
 
-/** Mean altitude (km) of the present orbit, worked out as everywhere else in the site. */
-export function altitudeOf(tle: Pick<CurrentTle, "line1" | "line2"> | null | undefined): number | null {
+/** Mean, lowest and highest altitude (km) of the present orbit, worked out as everywhere else in the site. */
+export function heightsOf(tle: Pick<CurrentTle, "line1" | "line2"> | null | undefined): { altitudeKm: number; perigeeKm: number; apogeeKm: number } | null {
   const set = tle && parseTle(tle.line1, tle.line2);
-  return set ? altitudeFromRevolutions(set.n) : null;
+  if (!set) return null;
+  const altitudeKm = altitudeFromRevolutions(set.n), swing = set.e * (altitudeKm + EARTH_RADIUS_KM);
+  return { altitudeKm, perigeeKm: altitudeKm - swing, apogeeKm: altitudeKm + swing };
 }
+export const altitudeOf = (tle: Parameters<typeof heightsOf>[0]): number | null => heightsOf(tle)?.altitudeKm ?? null;
 
 /** A record made of the present orbit alone, to stand in for the archive while it does not answer. */
 export const historyOf = (id: number, { name, line1, line2 }: CurrentTle): HistoryPayload =>
