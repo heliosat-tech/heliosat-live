@@ -6,7 +6,7 @@ import { Rich } from "@/components/drag-forecast-results";
 import { metres, speed, speedRange } from "@/lib/drag-words";
 import type { FleetItem } from "@/lib/fleet";
 import type { SatelliteSummary } from "@/lib/satellite-summary";
-import { ahead, fallOf, noManoeuvres } from "@/lib/satellite-words";
+import { ahead, dragFrom, fallOf, noManoeuvres } from "@/lib/satellite-words";
 import { notInCatalogue, useSummaries, type useOrbits } from "@/lib/use-satellites";
 import type { L1ForecastPanelData } from "@/services/l1ForecastPanelService";
 import type { KpPoint, NoaaOutlookDay, ObservedStormScales } from "@/services/noaaStormScalesService";
@@ -37,13 +37,6 @@ export function Overview({ satellite, example, onAdd, orbits, ...weather }: Prop
 
 type CardProps = { id: number; summary: SatelliteSummary | null };
 const Ghost = () => <div className="mc-ghost" aria-hidden="true"/>;
-/** Where the drag of a satellite comes from, in one sentence. */
-const SOURCES = {
-  measured: "We measured its drag on its own orbit.",
-  kin: "Its own drag cannot be told apart from its manoeuvres, so we use the one of other satellites like it.",
-  typical: "Its own drag cannot be told apart from its manoeuvres, so we use the one of a usual satellite. In the full forecast you can enter its mass and area instead.",
-  size: "Its drag comes from its mass and area.",
-};
 
 function Ahead({ id, summary }: CardProps) {
   const fall = summary && fallOf(summary), charted = !!summary?.outlook && summary.outlook.days.length > 2;
@@ -57,7 +50,7 @@ function Ahead({ id, summary }: CardProps) {
         {summary.hold && <div><dt>Staying at this altitude costs</dt><dd>{speed(summary.hold.typical)} a year<small>{speedRange(summary.hold)}</small></dd></div>}
         {!!summary.storm && <div><dt>A storm like May 2024 takes</dt><dd>{metres(summary.storm)}<small>in four days</small></dd></div>}
       </dl>
-      {summary.drag && <p className="mc-hint">{SOURCES[summary.drag.source]}{charted && " The band is where it falls two out of three times."}</p>}
+      {summary.drag && <p className="mc-hint">{dragFrom(summary)}{charted && " The band is where it falls two out of three times."}</p>}
     </>}
   </section>;
 }

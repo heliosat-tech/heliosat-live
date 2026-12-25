@@ -117,16 +117,18 @@ export const reserveOf = (result: Result) => result.budget.total.high * Math.max
 
 /* ---------- What each card is about ---------- */
 
-/** What it has done so far and how much the Sun has to do with it. `holds` tells whether its boosts make up for drag. */
-export function pastLead(past: Past, holds: boolean, today: number): string {
+/** What it has done so far and how much the Sun has to do with it. `holds` tells whether its boosts make up for drag, and
+ * `wide` whether its orbit goes up and down so much that its mean altitude is not where it flies. */
+export function pastLead(past: Past, holds: boolean, today: number, wide = false): string {
+  const [flew, flown, stayed] = wide ? ["Its mean altitude was", "its mean altitude has been", "Its mean altitude has stayed"] : ["It flew", "it has flown", "It has stayed"];
   const since = yearOf(past.first.day), now = height(past.last.altitudeKm), { lowKm, highKm, quiet, active } = past;
   // While it climbed to its orbit after the launch it was lower, and the chart shows it.
   const lowest = past.points.every(point => point.altitudeKm === null || point.altitudeKm > past.last.altitudeKm - 1);
   const steady = highKm - lowKm <= 5 && Math.abs(past.last.altitudeKm - highKm) <= 5;
   // Without public orbits for a month it has probably come down, or nobody follows it any more.
-  const path = today - past.last.day > 30 ? `It flew as high as ${height(highKm)}, and its last public orbit, from ${monthYear(past.last.day)}, was at **${now}**.`
-    : steady ? `It has stayed at about **${now}** since ${since}${holds ? ", because its boosts win back what drag takes" : ""}.`
-    : `Since ${since} it has flown ${past.last.altitudeKm <= lowKm + 1 ? `as high as ${height(highKm)}, and it is now at **${now}**${lowest ? ", the lowest so far" : ""}` : `between ${Math.round(lowKm)} and ${height(highKm)}, and it is now at **${now}**`}.${holds ? " Its boosts win back what drag takes." : ""}`;
+  const path = today - past.last.day > 30 ? `${flew} as high as ${height(highKm)}, and its last public orbit, from ${monthYear(past.last.day)}, was at **${now}**.`
+    : steady ? `${stayed} at about **${now}** since ${since}${holds ? ", because its boosts win back what drag takes" : ""}.`
+    : `Since ${since} ${flown} ${past.last.altitudeKm <= lowKm + 1 ? `as high as ${height(highKm)}, and it is now at **${now}**${lowest ? ", the lowest so far" : ""}` : `between ${Math.round(lowKm)} and ${height(highKm)}, and it is now at **${now}**`}.${holds ? " Its boosts win back what drag takes." : ""}`;
   if (!quiet || !active) return path;
   const climb = active.altitudeKm - quiet.altitudeKm;
   const other = climb >= 10 ? `, even though it was flying ${height(climb)} higher` : climb <= -10 ? `, although it was also flying ${height(-climb)} lower` : "";

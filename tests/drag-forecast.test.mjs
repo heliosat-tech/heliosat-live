@@ -374,6 +374,10 @@ test("the history is told in plain words", () => {
   assert.match(say(longPast, false, sun.today + 400), new RegExp(`^It flew as high as 520 km, and its last public orbit, from Dec 2026, was at \\*\\*${now} km\\*\\*\\.`));
   const steady = history(0.021, (day, altitudeKm) => altitudeKm < 519.6 ? 400 : 0), kept = pastOf(sun, steady, []);
   assert.equal(say(kept, true), "It has stayed at about **520 km** since 2024, because its boosts win back what drag takes.");
+  // In an orbit that goes up and down a lot, those are not the heights at which it flies.
+  const wide = (past, holds, today = sun.today) => plain(pastLead(past, holds, today, true));
+  assert.ok(wide(longPast, false).startsWith(`Since 2008 its mean altitude has been as high as 520 km, and it is now at **${now} km**, the lowest so far. How much it loses`));
+  assert.match(wide(longPast, false, sun.today + 400), /^Its mean altitude was as high as 520 km, and its last public orbit, from Dec 2026, was at /); assert.match(wide(kept, true), /^Its mean altitude has stayed at about \*\*520 km\*\* since 2024, because/);
   // It started lower, on the way to its orbit, so this is not the lowest it has been.
   const climbed = { ...longPast, points: [{ ...longPast.points[0], altitudeKm: 350 }, ...longPast.points.slice(1)], quiet: null };
   assert.equal(say(climbed, false), `Since 2008 it has flown as high as 520 km, and it is now at **${now} km**.`);

@@ -1,9 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { DAY_MS, isoOf } from "../src/lib/drag-forecast.ts";
-import { altitudeOf, historyOf, withCurrent } from "../src/lib/current-orbit.ts";
+import { altitudeOf, heightsOf, historyOf, withCurrent } from "../src/lib/current-orbit.ts";
 import { isLow, outOfRange, publicName, summarise } from "../src/lib/satellite-summary.ts";
-import { ahead, change, doing, elongated, eventWords, fallOf, fleetLead, identity, lossOf, noManoeuvres, shift, stateOf } from "../src/lib/satellite-words.ts";
+import { ahead, change, doing, dragFrom, elongated, eventWords, fallOf, fleetLead, identity, lossOf, noManoeuvres, rangeOf, shift, stateOf } from "../src/lib/satellite-words.ts";
 import { history, near, NOW, plain, revolutions, solar, sun, table, tle, usual } from "./drag-helpers.mjs";
 
 const all = text => plain(text).replaceAll("**", "");
@@ -97,6 +97,19 @@ test("the present orbit completes an archive that is days behind, or stands in f
   assert.equal(altitudeOf(null), null); assert.equal(altitudeOf({ line1: "junk", line2: "junk" }), null);
 });
 
+test("the lowest and the highest altitude of the present orbit are those of its summary", () => {
+  // SSB, of 1983: at 967 km on average, but it comes down to 460 km in every lap.
+  const ssb = { name: "SSB", line1: "1 13845U 83008F   26358.58375070  .00000675  00000+0  12584-3 0  9999", line2: "2 13845  63.3103 213.2521 0689744 139.0695 226.4304 13.79132574371156" };
+  const heights = heightsOf(ssb), summary = sum(historyOf(13845, ssb), { partial: true });
+  near(heights.altitudeKm, 966.97, 1e-4); near(heights.perigeeKm, 460.3, 1e-3); near(heights.apogeeKm, 1473.6, 1e-3);
+  for (const key of ["altitudeKm", "perigeeKm", "apogeeKm"]) near(summary[key], heights[key], 1e-4);
+  assert.equal(plain(rangeOf(summary)), "460 to 1,474 km"); assert.equal(rangeOf(heights), rangeOf(summary));
+  // That is why it loses so much: a round orbit at its mean altitude would lose over ten times less.
+  const round = sum(historyOf(99001, tle({ altitudeKm: heights.altitudeKm, time: NOW })), { partial: true });
+  assert.ok(lossOf(summary).perDay > 10 * lossOf(round).perDay, `${lossOf(summary).perDay} m a day against ${lossOf(round).perDay}`);
+  assert.equal(heightsOf(null), null);
+});
+
 /* ---------- In words ---------- */
 
 test("what it is doing is said in one or two sentences, with how we can tell", () => {
@@ -113,6 +126,34 @@ test("what it is doing is said in one or two sentences, with how we can tell", (
   assert.match(say("climbing", { month: 12 }), /^It is climbing with its engine\. It is at \d+ km, 12 km higher than a month ago\.$/); assert.match(say("reentering"), /only days left\.$/); assert.match(say("gone"), /most likely re-entered since\.$/);
   assert.match(say("high", { perigeeKm: 20_100, apogeeKm: 20_300 }), /hardly any air/); assert.match(say("high", { perigeeKm: 650, apogeeKm: 3840 }), /^Its orbit goes from 650 to 3,840 km\./);
   assert.match(say("unknown"), /less than a month/); assert.match(say("unknown", { partial: true }), /not available right now/);
+});
+
+test("an orbit that goes up and down a lot says from where to where", () => {
+  const at = (perigeeKm, apogeeKm) => { const text = rangeOf({ altitudeKm: (perigeeKm + apogeeKm) / 2, perigeeKm, apogeeKm }); return text && plain(text); };
+  assert.equal(at(460, 1474), "460 to 1,474 km"); assert.equal(at(500, 701), "500 to 701 km"); assert.equal(at(600, 39_700), "600 to 39,700 km");
+  // Not for the usual ups and downs, which are a small part of the altitude further up.
+  assert.equal(at(500, 700), null); assert.equal(at(413, 422), null); assert.equal(at(19_700, 20_700), null);
+  const wide = { altitudeKm: 967, perigeeKm: 460, apogeeKm: 1474 }, say = (base, rest = {}) => all(doing({ ...base, ...wide, ...rest }));
+  assert.match(say(falling, { month: null, year: -6.165 }), /^It is coming down\. Its orbit goes from 460 to 1,474 km, and most of its drag comes from the low end\. Its mean altitude is 6\.2 km lower than a year ago\. We have seen no boosts in the last two years\.$/);
+  assert.match(say(holding), /^It is holding its altitude\. Its orbit goes from 460 to 1,474 km, and most of its drag comes from the low end\. We have seen \d+ boosts/);
+  assert.match(say(falling, { state: "climbing", month: 12 }), /^It is climbing with its engine\. Its orbit goes from .* Its mean altitude is 12 km higher than a month ago\.$/);
+  assert.match(say(falling, { state: "unknown", month: null, year: null, partial: true }), /^Its orbit goes from 460 to 1,474 km, and most of its drag comes from the low end\. Its past orbits are not available right now/);
+  assert.match(all(doing({ ...falling, state: "high", altitudeKm: 20_000, perigeeKm: 2000, apogeeKm: 38_000 })), /^It flies from 2,000 to 38,000 km up, where there is hardly any air\./);
+});
+
+test("it says where its drag comes from and, when it is not its own, why", () => {
+  assert.equal(dragFrom(holding), "We measured its drag on its own orbit."); assert.equal(dragFrom({ ...holding, drag: null }), null);
+  const young = sum(flown(Array.from({ length: 12 }, () => 480))), alone = sum(historyOf(99001, tle({ altitudeKm: 505, time: NOW })), { partial: true });
+  // An electric engine that makes up for drag little by little, without a step that shows how much.
+  const busy = sum(history(0)), kin = { ...busy, drag: { ...busy.drag, source: "kin" } };
+  assert.deepEqual([young, alone, busy].map(({ drag }) => [drag.source, drag.problem === "short"]), [["typical", true], ["typical", true], ["typical", false]]);
+  assert.match(dragFrom(young), /^It has been up for too little time to measure its drag, so these figures are for a typical satellite in its orbit\. In its drag forecast you can enter its mass and area instead\.$/);
+  assert.match(dragFrom(alone), /^Its past orbits are not available right now, so these figures are for a typical satellite/);
+  assert.match(dragFrom({ ...kin, partial: true }), /^Its past orbits are not available right now, so these figures come from other satellites like it\.$/);
+  // The reason is not given twice in a row.
+  for (const summary of [young, alone]) assert.match(dragFrom(summary, true), /^For the same reason, these figures are for a typical satellite/);
+  assert.equal(dragFrom(holding, true), dragFrom(holding));
+  assert.equal(busy.state, "holding"); assert.match(dragFrom(busy, true), /^Its own drag cannot be told apart from its manoeuvres, so these figures are for a typical satellite/);
 });
 
 test("each state has a short name and a tone", () => {
@@ -167,4 +208,10 @@ test("the fleet is summed up in a sentence", () => {
   assert.equal(fleetLead([a]), null); assert.equal(fleetLead([a, row("C", null)]), null, "not while one is still being read");
   assert.match(all(fleetLead([a, b])), /^Of your two satellites, one holds its altitude and one is coming down\. B will be the first to fall, around Oct 2027\.$/);
   assert.match(all(fleetLead([b, b])), /^Both satellites are coming down\./); assert.match(all(fleetLead([a, a, a])), /^All three satellites hold their altitude\. Without boosts, A would be the first to fall/);
+  // Not knowing what they do is not the same as saying that they feel no drag.
+  const far = { low: null, typical: null, high: null }, blind = row("D", { ...falling, state: "unknown", partial: true, fall: far }), young = row("E", { ...blind.summary, partial: false }), high = row("F", { ...falling, state: "high", fall: null });
+  const say = (...rows) => all(fleetLead(rows)).replace(/ (Without boosts, )?\w+ (will|would) be the first to fall.*/, "");
+  assert.equal(say(blind, blind, blind), "We cannot tell yet what your three satellites are doing, because their past orbits are not available right now."); assert.equal(say(blind, young), "We cannot tell yet what your two satellites are doing.");
+  assert.equal(say(a, blind, blind), "Of your three satellites, one holds its altitude. We cannot tell yet about the other two."); assert.equal(say(a, b, blind), "Of your three satellites, one holds its altitude and one is coming down. We cannot tell yet about the other one.");
+  assert.equal(say(a, blind, high), "Of your three satellites, one holds its altitude. We cannot tell yet about one."); assert.equal(say(blind, high), "We cannot tell yet what one of your two satellites is doing."); assert.equal(say(high, high), "Of your two satellites, none feels much drag.");
 });

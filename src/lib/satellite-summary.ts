@@ -38,7 +38,7 @@ export type SatelliteSummary = {
   /** [day, mean altitude in km] over the last two years. */
   track: [number, number][];
   boosts: SatelliteFit["boosts"]; /** Day of its last climb in two years, however small. */ climbed: number | null; events: SummaryEvent[];
-  drag: Pick<DragEstimate, "source" | "coefficient" | "spread"> & { method: SatelliteFit["method"] } | null;
+  drag: Pick<DragEstimate, "source" | "coefficient" | "spread"> & { method: SatelliteFit["method"]; /** Why it was not measured on its own orbit. Summaries kept from before this was here do not have it. */ problem?: SatelliteFit["problem"] } | null;
   /** [day, metres lost since today, low, high] for the coming weeks without boosts, and the days it has left when it re-enters before they are over. */
   outlook: { official: boolean; days: [number, number, number, number][]; reentry: number | null } | null;
   /** Delta-v (m/s) that a year at this altitude takes. */
@@ -89,7 +89,7 @@ export function summarise({ history, table, solar, usual, row, live, now, partia
     nodeTimeH: orbit.nodeTimeH === null ? null : round(orbit.nodeTimeH, 4),
     state, month, year, lowered: fit.lowered === null || out === "far" ? null : round(fit.lowered, 3), stopped: fit.stopped === null || out === "far" ? null : Math.floor(fit.stopped), track, boosts: out === "far" ? null : fit.boosts, climbed: fit.climbed === null || out === "far" ? null : Math.floor(fit.climbed),
     events: (out === "far" ? [] : history.events).filter(isSureManoeuvre).slice(-EVENTS).reverse().map(({ kind, start, end, da, di }) => ({ kind, start: Math.floor(start / DAY_MS), end: Math.floor(end / DAY_MS), da: da ?? null, di: di ?? null })),
-    drag: estimate && { source: estimate.source, coefficient: round(estimate.coefficient, 3), spread: estimate.spread === null ? null : round(estimate.spread, 3), method: fit.method },
+    drag: estimate && { source: estimate.source, coefficient: round(estimate.coefficient, 3), spread: estimate.spread === null ? null : round(estimate.spread, 3), method: fit.method, problem: fit.problem },
     outlook: near && { official: sun.official, days: near.days.map(({ day, drop, low, high }) => [day, round(drop, 4), round(low, 4), round(high, 4)]), reentry: near.reentry && round(near.reentry, 3) },
     hold: estimate && state !== "reentering" ? spread(stretchBudget(budget(table, sun, solar, flown, estimate.coefficient, sun.today, sun.today + 365), doubt!).total) : null,
     fall: years && { low: fallsOn(years.low), typical: fallsOn(years.typical), high: fallsOn(years.high) },

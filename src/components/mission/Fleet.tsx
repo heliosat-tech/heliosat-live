@@ -4,11 +4,11 @@ import { Fragment, useMemo, useRef, useState, type ReactNode } from "react";
 import dynamic from "next/dynamic";
 import { ArrowDown, ArrowUp, Bell, ChevronsUpDown, CircleAlert, LoaderCircle, Plus, Trash2, Undo2 } from "lucide-react";
 import { Rich } from "@/components/drag-forecast-results";
-import { altitudeOf } from "@/lib/current-orbit";
+import { heightsOf } from "@/lib/current-orbit";
 import { fullDay, height, metres, speed, speedRange } from "@/lib/drag-words";
 import { EXAMPLES, MAX_FLEET, type FleetItem } from "@/lib/fleet";
 import type { SatelliteSummary } from "@/lib/satellite-summary";
-import { change, doing, fallOf, fleetLead, identity, lossOf, shift } from "@/lib/satellite-words";
+import { change, doing, dragFrom, fallOf, fleetLead, identity, lossOf, rangeOf, shift } from "@/lib/satellite-words";
 import { askToSignIn, useAccount } from "@/lib/use-account";
 import { useFleet } from "@/lib/use-fleet";
 import { useMedia } from "@/lib/use-media";
@@ -25,6 +25,7 @@ import { Sparkline, TrackChart } from "./charts";
 const FleetMap = dynamic(() => import("./FleetMap"), { ssr: false, loading: () => <p className="mc-map-wait" role="status"><LoaderCircle size={16} className="spinning"/>Loading the globe…</p> });
 
 type Row = { item: FleetItem; name: string; entry: Entry<SatelliteSummary> | undefined; summary: SatelliteSummary | null; altitudeKm: number | null; loss: number | null; fall: number | null;
+  /** Its lowest and highest altitude, when the mean one says too little. */ range: string | null;
   /** The public catalogue has no orbit for it. */ missing: boolean };
 type Order = { by: "name" | "altitudeKm" | "loss" | "fall"; up: boolean } | null;
 
@@ -42,8 +43,8 @@ export function Fleet({ orbits, live, alerts }: { orbits: ReturnType<typeof useO
   const list = useRef<HTMLDivElement>(null), account = useAccount();
   const rows = useMemo(() => {
     const all = items.map((item): Row => {
-      const entry = summaries.get(item.id), summary = entry?.value ?? null, found = orbits.get(item.id), orbit = found?.value;
-      return { item, entry, summary, missing: notInCatalogue(found), name: summary && /^NORAD \d+$/.test(item.name) ? summary.name : item.name, altitudeKm: summary?.altitudeKm ?? altitudeOf(orbit), loss: summary ? lossOf(summary)?.perDay ?? null : null, fall: summary?.fall?.typical ?? null };
+      const entry = summaries.get(item.id), summary = entry?.value ?? null, found = orbits.get(item.id), heights = summary ?? heightsOf(found?.value);
+      return { item, entry, summary, missing: notInCatalogue(found), name: summary && /^NORAD \d+$/.test(item.name) ? summary.name : item.name, altitudeKm: heights?.altitudeKm ?? null, range: heights && rangeOf(heights), loss: summary ? lossOf(summary)?.perDay ?? null : null, fall: summary?.fall?.typical ?? null };
     });
     if (!order) return all;
     const { by, up } = order;
@@ -96,13 +97,13 @@ export function Fleet({ orbits, live, alerts }: { orbits: ReturnType<typeof useO
 }
 
 const Wait = () => <i className="mc-wait" aria-hidden="true"/>;
-function FleetRow({ row: { item, name, entry, summary, altitudeKm, missing }, on, open, bell }: { row: Row; on: boolean; open: boolean | undefined; bell: boolean }) {
+function FleetRow({ row: { item, name, entry, summary, altitudeKm, range, missing }, on, open, bell }: { row: Row; on: boolean; open: boolean | undefined; bell: boolean }) {
   const loss = summary && lossOf(summary), fall = summary && fallOf(summary), busy = !summary && !entry?.failed, moved = summary && summary.state !== "high" && (summary.state === "holding" && shift(summary, true) || change(summary, true));
   return <>
     <th scope="row"><span className="mc-cell-name"><button type="button" aria-expanded={open} aria-current={on || undefined}>{name}</button>{bell && <Bell size={14} aria-label="One of its alerts is active"/>}</span><small>{identity(item.id, name, null)}</small></th>
     <td className="mc-cell-state">{summary ? <><State summary={summary}/><small>{summary.boosts ? `Last boost ${fullDay(summary.boosts.last)}` : moved || ""}</small></> : busy ? <Wait/> : <span className="mc-state" data-tone="off"><CircleAlert size={15} aria-hidden="true"/>{missing ? "Not in the catalogue" : "Could not be read"}</span>}</td>
-    <td data-label="Altitude">{altitudeKm === null ? busy ? <Wait/> : "—" : <span className="mc-cell-altitude"><b>{height(altitudeKm)}</b>{summary && <Sparkline track={summary.track} label="Its altitude over the last two years"/>}</span>}</td>
-    <td data-label="Drag takes">{loss ? <b>{metres(loss.perDay)} a day</b> : busy ? <Wait/> : "—"}</td>
+    <td data-label="Altitude">{altitudeKm === null ? busy ? <Wait/> : "—" : range ? <><b className="mc-cell-range">{range}</b><small>Mean {height(altitudeKm)}</small></> : <span className="mc-cell-altitude"><b>{height(altitudeKm)}</b>{summary && <Sparkline track={summary.track} label="Its altitude over the last two years"/>}</span>}</td>
+    <td data-label="Drag takes">{loss ? <><b>{metres(loss.perDay)} a day</b>{summary.drag?.source === "typical" && <small>for a typical satellite</small>}</> : busy ? <Wait/> : "—"}</td>
     <td data-label="Without boosts it falls">{fall && summary.state !== "gone" ? <><b>{fall.typical}</b>{fall.range && <small>{fall.range}</small>}</> : busy ? <Wait/> : "—"}</td>
   </>;
 }
@@ -122,6 +123,7 @@ function Detail({ row: { item, name, entry, summary, missing }, live, onRemove }
     {summary ? <>
       <p className="mc-say"><Rich>{doing(summary)}</Rich></p>
       <TrackChart track={summary.track} size={160}/>
+      {summary.drag && <p className="mc-hint">{summary.drag.source === "typical" && <CircleAlert size={14} aria-hidden="true"/>} {dragFrom(summary, true)}</p>}
       <dl className="mc-facts">
         {loss && <Fact label={summary.state === "falling" || summary.state === "reentering" ? "Drag will take" : "Without boosts it would lose"} note={loss.reenters ? "Average until it re-enters" : `${metres(loss.total)} in the next ${loss.days} days`}>{metres(loss.perDay)} a day</Fact>}
         {fall && <Fact label="Without boosts it would fall" note={fall.range}>{fall.typical}</Fact>}
