@@ -110,17 +110,28 @@ def one(line):
     runs = [
         (s / rate, e / rate) for s, e in zip(*[np.nonzero(np.diff(np.r_[0, quiet.astype(int), 0]) == v)[0] for v in (1, -1)]) if (e - s) / rate > 0.12
     ]
+    # The recogniser counts the silence before a word as part of it. The word starts when the sound comes back.
+    for k, t in enumerate(times):
+        for s, e in runs:
+            if t and s - 0.08 <= t[0] < e < t[1] - 0.04:
+                t = times[k] = (e - 0.02, t[1])
+                if k and times[k - 1]:
+                    times[k - 1] = (times[k - 1][0], max(times[k - 1][0], min(times[k - 1][1], s + 0.06)))
     syl = syllables(lines[line]["say"])
     silence = sum(e - s for s, e in runs if s > a and e < b)
     pace = syl / max(0.1, b - a - silence * 0.6)
     tempo = float(np.clip(SPEED / pace * 1.13, 0.9, 1.0))
-    inserts = []
+    inserts, rest = [], dict(lines[line].get("rest", {}))
     for k, w in enumerate(say[:-1]):
         if w[-1] in ".?!" and w.lower() not in ("u.s.",):
             near = [(s, e) for s, e in runs if s < times[k + 1][0] + 0.3 and e > times[k][1] - 0.3]
             if near:
                 s, e = max(near, key=lambda r: r[1] - r[0])
-                inserts.append(((s + e) / 2, max(0, PAUSE * tempo - (e - s))))
+                if times[k + 1][0] < e - 0.02:  # after "per cent" the recogniser can be further off
+                    times[k], times[k + 1] = (times[k][0], max(times[k][0], s)), (e - 0.02, max(times[k + 1][1], e + 0.1))
+                inserts.append(((s + e) / 2, max(0, (PAUSE + rest.pop(w, 0)) * tempo - (e - s))))
+    if rest:
+        sys.exit(f"{line}: no sentence ends in {', '.join(rest)}")
     pieces, last = [], a
     for at, extra in inserts:
         pieces += [x[int(last * rate) : int(at * rate)], np.zeros(int(extra * rate))]

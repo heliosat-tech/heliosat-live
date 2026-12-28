@@ -334,6 +334,7 @@ export async function make({ p, ctx, cue, ends, said, data, chapter }) {
     late = piece.filter(d => d[0] > piece.at(-1)[0] - span),
     A = [median(early.map(d => d[0])), median(early.map(d => d[1]))],
     Z = [median(late.map(d => d[0])), median(late.map(d => d[1]))],
+    PACE = (A[1] - Z[1]) / (Z[0] - A[0]),
     MID = 2650;
   const T4 = cue("t4") - 0.3,
     Z0 = days(2024, 5, 22),
@@ -354,7 +355,7 @@ export async function make({ p, ctx, cue, ends, said, data, chapter }) {
       head = lerp(Y0, Y1, part);
     p.text("Sentinel-3A", 150, 190, { size: 60, weight: 660, a: come * (1 - z) });
     p.text("2024", 150 + p.width("Sentinel-3A  ", 60, 660), 190, { size: 60, weight: 400, fill: soft, a: come * (1 - z) });
-    p.text("Altitude, in metres above and below 802.65 km", 1750, 190, { size: 28, fill: soft, align: "right", a: come * (1 - z) });
+    p.text("Altitude, in metres above and below 802.65 km", 1750, lerp(190, 132, z), { size: 28, fill: soft, align: "right", a: come });
     c.gridY(
       (z > 0.5 ? [2630, 2640, 2650, 2660, 2670, 2680, 2690] : [2630, 2650, 2670, 2690]).filter(v => v >= c.ys[0] && v <= c.ys[1]),
       v => (v === MID ? "0" : `${v > MID ? "+" : "−"}${Math.abs(v - MID)}`),
@@ -478,6 +479,11 @@ export async function make({ p, ctx, cue, ends, said, data, chapter }) {
       );
       p.text(name, (x0 + x1) / 2 + dx, y - 44, { size: 30, weight: 600, fill: SAT, align: "center", a, halo: 12 });
     };
+    // The pace: the line through the two, which also counts for the days left out.
+    const rate = smooth(seg(t, said("t8", "pace") - 0.4, said("t8", "pace") + 0.3)),
+      wide = inOut(seg(t, said("t8", "use") - 0.2, said("t8", "left") + 0.4)),
+      slope = v => [c.px(v), c.py(A[1] - PACE * (v - A[0]))];
+    p.line([slope(lerp(A[0], b0, wide)), slope(lerp(Z[0], b1, wide))], { stroke: SAT, width: 5, dash: [14, 11], a: rate });
     bar(early, A, f0, "first days", 46);
     bar(late, Z, l0, "last days", 46);
     const drop = smooth(seg(t, said("t4", "last") + 0.5, said("t4", "last") + 1.3)),
@@ -499,7 +505,16 @@ export async function make({ p, ctx, cue, ends, said, data, chapter }) {
       );
       p.arrow(x, c.py(A[1]) + 6, x, c.py(Z[1]) - 4, { stroke: SAT, width: 6, head: 22, a: drop, part: drop });
       p.text(`${Math.round(A[1] - Z[1])} m`, x + 28, (c.py(A[1]) + c.py(Z[1])) / 2 + 2, { size: 60, weight: 690, a: drop, halo: 12 });
-      p.text(`in ${Math.round(Z[0] - A[0])} days`, x + 30, (c.py(A[1]) + c.py(Z[1])) / 2 + 44, { size: 32, fill: soft, a: drop, halo: 12 });
+      p.text(`in ${number(Z[0] - A[0], 1)} days`, x + 30, (c.py(A[1]) + c.py(Z[1])) / 2 + 44, { size: 32, fill: soft, a: drop, halo: 12 });
+      p.rich(
+        [
+          [`${number(PACE, 2)} m`, { weight: 690, size: 60 }],
+          [" a day", { weight: 600, size: 38 }],
+        ],
+        x + 28,
+        c.py(Z[1]) + 72,
+        { fill: SAT, a: rate },
+      );
     }
     p.words("left out,\nuntil the\ndata settle", (c.px(b0) + c.px(piece[0][0] - 0.5)) / 2, c.y + c.h - 150, 400, {
       size: 29,

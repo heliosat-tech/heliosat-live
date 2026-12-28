@@ -153,7 +153,7 @@ export async function make({ p, ctx, cue, said, times, data, picture, chapter })
       go = inOut(seg(t, A2 + 0.7, said("a2", "matter") + 0.7)),
       band = smooth(seg(t, said("a2", "range") - 0.9, said("a2", "range")));
     p.text("What will the Sun do next?", 190, 200, { size: 58, weight: 670, a: come });
-    p.text("activity of the Sun, F10.7", 192, 248, { size: 30, fill: soft, a: come });
+    p.text("activity of the Sun: F10.7, in solar flux units (sfu)", 192, 248, { size: 30, fill: soft, a: come });
     plot.gridY([100, 150, 200, 250], String, { a: come });
     for (let y = 2015; y <= 2030; y += 5) p.text(y, plot.px(y), plot.y + plot.h + 44, { size: 26, fill: soft, align: "center", a: come });
     plot.area(past, SUN, { a: 0.18 * come });

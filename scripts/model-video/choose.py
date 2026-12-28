@@ -1,6 +1,8 @@
 """Chooses the best take of every line: well understood, unhurried, and with the same voice as the narrator's reference.
 
-choose.py heard.json takes/ narrator.wav chosen.json [--not k2_1 h4_2 …]"""
+choose.py heard.json takes/ narrator.wav chosen.json [--not k2_1 h4_2 …] [--only k2 h4 …]
+
+With --only, the other lines keep the take that chosen.json already gives them."""
 
 import argparse, json
 from pathlib import Path
@@ -12,6 +14,7 @@ ask.add_argument("takes")
 ask.add_argument("narrator")
 ask.add_argument("out")
 ask.add_argument("--not", dest="no", nargs="*", default=[])
+ask.add_argument("--only", nargs="*")
 a = ask.parse_args()
 heard = json.loads(Path(a.heard).read_text())
 
@@ -41,6 +44,8 @@ own = timbre(a.narrator)
 rows = {}
 for name, h in heard.items():
     line = name.rsplit("_", 1)[0]
+    if a.only and line not in a.only:
+        continue
     far = float(np.sqrt(((timbre(Path(a.takes) / f"{name}.wav") - own) ** 2).mean()))
     score = (
         max(0, h["wpm"] - 172) / 11
@@ -52,6 +57,8 @@ for name, h in heard.items():
     )
     rows.setdefault(line, []).append((round(score, 2), name, h["wpm"], h["pitch"], h["lively"], round(far, 1)))
 best = {line: min(r)[1] for line, r in rows.items()}
+if a.only:
+    best = json.loads(Path(a.out).read_text()) | best
 Path(a.out).write_text(json.dumps(best, indent=1))
 for line, r in rows.items():
     print(

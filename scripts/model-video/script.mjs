@@ -1,5 +1,6 @@
 // What the narrator says, chapter by chapter. `text` is what the captions and the transcript show, and `say` is how the voice
-// has to read it when it is not the same. Every figure comes from the report, and data.py checks them one by one.
+// has to read it when it is not the same. `rest` is how many seconds more to wait after a word that ends a sentence. Every figure
+// comes from the report, and data.py checks them one by one.
 export const chapters = [
   {
     id: "problem",
@@ -77,11 +78,13 @@ export const chapters = [
         id: "t3",
         text: "This is Sentinel-3A, which watches the oceans for Europe. Its altitude draws a saw. Down with the drag, and up each time its operator fires the thrusters.",
         say: "This is Sentinel three A, which watches the oceans for Europe. Its altitude draws a saw. Down with the drag, and up each time its operator fires the thrusters.",
+        rest: { "Europe.": 1.2 },
       },
       {
         id: "t4",
         text: "We measure the fall between one manoeuvre and the next, when drag acts alone. We compare the altitude of the first days with that of the last ones, and leave out the days just after each manoeuvre, until the data settle.",
       },
+      { id: "t8", text: "That gives us a pace, in metres a day, which we also use for the days left out." },
       {
         id: "t5",
         text: "In 2024 it lost 2.88 metres a day, 1,055 in the whole year. Getting them back takes 548 millimetres per second. And what did its operator write down in its own log? 553.",
@@ -105,8 +108,14 @@ export const chapters = [
       },
       {
         id: "m2",
-        text: "Let's start with X. We place the satellite at 48 points of its day, one every half hour. At each of them, an atmosphere model called NRLMSIS 2.0 tells us how dense the air is, given how active the Sun was.",
-        say: "Let's start with X. We place the satellite at forty-eight points of its day, one every half hour. At each of them, an atmosphere model called N R L M-sis two point zero tells us how dense the air is, given how active the Sun was.",
+        text: "Let's start with X. We place the satellite at 48 points of its day, one every half hour. At each of them, we need to know how dense the air is.",
+        say: "Let's start with X. We place the satellite at forty-eight points of its day, one every half hour. At each of them, we need to know how dense the air is.",
+      },
+      {
+        id: "m9",
+        text: "Nobody measures that everywhere, so we ask an atmosphere model, NRLMSIS 2.0, from the US Naval Research Laboratory. It sums up decades of measurements by rockets, radars and satellites. Give it a place, a time and how active the Sun was, and it answers with the usual density of the air there.",
+        say: "Nobody measures that everywhere, so we ask an atmosphere model, N R L M-sis two point zero, from the U.S. Naval Research Laboratory. It sums up decades of measurements by rockets, radars and satellites. Give it a place, a time and how active the Sun was, and it answers with the usual density of the air there.",
+        rest: { "Laboratory.": 0.3, "satellites.": 0.6 },
       },
       {
         id: "m3",
@@ -151,8 +160,8 @@ export const chapters = [
       },
       {
         id: "h4",
-        text: "With twelve satellites and 69 hidden years, the typical error is 12 per cent. Assuming that each year will be like the last one gives 27.",
-        say: "With twelve satellites and sixty-nine hidden years, the typical error is twelve per cent. Assuming that each year will be like the last one gives twenty-seven.",
+        text: "With twelve satellites and 69 hidden years, the typical error is 12 per cent. Is that good? Compare it with the simplest guess, that each year will repeat the one before. That is typically 27 per cent off.",
+        say: "With twelve satellites and sixty-nine hidden years, the typical error is twelve per cent. Is that good? Compare it with the simplest guess, that each year will repeat the one before. That is typically twenty-seven per cent off.",
       },
     ],
   },
@@ -175,8 +184,13 @@ export const chapters = [
       },
       {
         id: "k4",
-        text: "We also found a weak spot. Below some 600 kilometres, when the Sun is very quiet, satellites lose only two thirds of what the model says. This website corrects for that.",
-        say: "We also found a weak spot. Below some six hundred kilometres, when the Sun is very quiet, satellites lose only two thirds of what the model says. This website corrects for that.",
+        text: "We also found a weak spot. When the Sun is very quiet, the atmosphere model puts too much air in low orbits. Below some 600 kilometres, where it says that a satellite will lose three metres, the satellite really loses two.",
+        say: "We also found a weak spot. When the Sun is very quiet, the atmosphere model puts too much air in low orbits. Below some six hundred kilometres, where it says that a satellite will lose three metres, the satellite really loses two.",
+      },
+      {
+        id: "k5",
+        text: "It is the same in the eight orbits that we checked, so the mistake is in the air, not in the satellites, and we can correct it. When the Sun is that quiet, this website takes away about a third of the model's air. As the Sun wakes up, the correction shrinks, until it is no longer needed.",
+        rest: { "it.": 0.6, "air.": 0.8 },
       },
     ],
   },

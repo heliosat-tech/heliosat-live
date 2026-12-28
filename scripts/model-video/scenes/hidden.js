@@ -125,7 +125,9 @@ export async function make({ p, ctx, cue, ends, said, data, chapter }) {
     const come = smooth(seg(t, H4 + 0.1, H4 + 0.7)),
       show = seg(t, said("h4", "twelve") - 0.3, said("h4", "years") + 0.4),
       typical = inOut(seg(t, said("h4", "typical") - 0.2, said("h4", "twelve", 1) + 0.3)),
-      last = inOut(seg(t, said("h4", "like") - 0.1, said("h4", "twenty-seven") + 0.15));
+      guess = smooth(seg(t, said("h4", "simplest") - 0.4, said("h4", "simplest") + 0.1)),
+      repeat = smooth(seg(t, said("h4", "repeat") - 0.5, said("h4", "repeat") + 0.1)),
+      last = inOut(seg(t, said("h4", "typically") - 0.1, said("h4", "twenty-seven") + 0.3));
     const gap = strip.h / names.length;
     for (const v of [-0.5, -0.25, 0, 0.25, 0.5]) {
       p.line(
@@ -182,14 +184,16 @@ export async function make({ p, ctx, cue, ends, said, data, chapter }) {
       { size: 38, a: smooth(seg(show, 0.3, 0.8)) },
     );
     p.text("Typical error", x, 400, { size: 36, weight: 620, a: Math.min(1, typical * 3) });
-    const bar = (y, v, name, colour, e) => {
+    const bar = (y, v, colour, e) => {
       if (e <= 0) return;
-      p.text(name, x, y - 20, { size: 30, fill: soft, a: Math.min(1, e * 3) });
       p.box(x, y, Math.max(8, v * k * e), 76, { r: 8, fill: colour });
       p.text(`${Math.round(v * e)} %`, x + v * k * e + 20, y + 56, { size: 56, weight: 690 });
     };
-    bar(476, 12, "the model", MODEL, typical);
-    bar(646, 27, "“the same as last year”", "#8794a3", last);
+    p.text("our model", x, 456, { size: 30, fill: soft, a: Math.min(1, typical * 3) });
+    bar(476, 12, MODEL, typical);
+    p.text("compared with the simplest guess:", x, 626, { size: 30, fill: soft, a: guess });
+    p.text("“the same as the year before”", x, 670, { size: 34, weight: 600, a: repeat });
+    bar(692, 27, "#8794a3", last);
   }
   return cut([
     [0, curtain],

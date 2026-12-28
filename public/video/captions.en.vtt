@@ -1,433 +1,476 @@
 WEBVTT
 
-00:00:02.140 --> 00:00:04.542
+00:00:02.140 --> 00:00:04.849
 Eight hundred kilometres above the ground,
 
-00:00:04.582 --> 00:00:07.889
+00:00:04.914 --> 00:00:07.889
 this satellite looks as if it
 were flying through nothing.
 
-00:00:08.238 --> 00:00:11.344
+00:00:08.259 --> 00:00:11.573
 It isn't. There is still
 a little air up there,
 
-00:00:11.384 --> 00:00:15.767
+00:00:11.613 --> 00:00:15.767
 and the satellite crosses it at more
 than seven kilometres per second.
 
-00:00:16.217 --> 00:00:20.947
+00:00:16.237 --> 00:00:20.947
 That air slows it down,
 so day after day its orbit sinks.
 
-00:00:21.204 --> 00:00:23.503
+00:00:21.204 --> 00:00:23.837
 To climb back it has to burn propellant,
 
-00:00:23.543 --> 00:00:26.474
+00:00:23.877 --> 00:00:26.474
 and when that runs out, the mission is over.
 
-00:00:26.739 --> 00:00:31.846
+00:00:26.753 --> 00:00:31.846
 So how much will it need? And can we
 work it out with nothing but public data?
 
-00:00:39.711 --> 00:00:41.101
+00:00:39.731 --> 00:00:41.451
 It all starts in the Sun.
 
-00:00:41.141 --> 00:00:47.248
+00:00:41.695 --> 00:00:47.248
 Its extreme ultraviolet light heats the top
 of the atmosphere, and warm air expands.
 
-00:00:47.299 --> 00:00:51.489
+00:00:47.511 --> 00:00:51.489
 So air that used to be lower down
 rises to where the satellite flies.
 
-00:00:51.846 --> 00:00:56.526
+00:00:52.111 --> 00:00:57.046
 The Sun grows more active and calms
 down again about every eleven years.
 
-00:00:56.566 --> 00:01:00.914
+00:00:57.296 --> 00:01:01.164
 These are real pictures of it,
 one for each month since 2016.
 
-00:01:01.434 --> 00:01:05.089
+00:01:02.060 --> 00:01:05.762
 We follow it with a number called F10.7,
 
-00:01:05.129 --> 00:01:09.814
+00:01:05.802 --> 00:01:10.934
 the strength of its radio signal at
 a wavelength of 10.7 centimetres.
 
-00:01:09.854 --> 00:01:16.300
+00:01:10.997 --> 00:01:16.900
 It is around 70 when the Sun is quiet,
 and goes above 200 when it is very active.
 
-00:01:16.587 --> 00:01:23.619
+00:01:17.850 --> 00:01:24.869
 From 70 to 190, the air at 800
 kilometres becomes eleven times denser.
 
-00:01:25.394 --> 00:01:30.818
+00:01:27.258 --> 00:01:32.827
 How does air turn into lost altitude?
 It depends on how dense the air is,
 
-00:01:30.858 --> 00:01:35.748
+00:01:32.867 --> 00:01:37.598
 how fast the satellite goes,
 and how easily the air can slow it down.
 
-00:01:36.019 --> 00:01:38.979
+00:01:37.874 --> 00:01:41.059
 That last part is the
 ballistic coefficient, B.
 
-00:01:39.019 --> 00:01:44.447
+00:01:41.366 --> 00:01:46.607
 It is the area that meets the air,
 times a drag coefficient, divided by the mass.
 
-00:01:44.487 --> 00:01:49.116
+00:01:46.825 --> 00:01:50.966
 A large, light satellite is slowed
 down much more than a small, heavy one.
 
-00:01:49.278 --> 00:01:52.390
+00:01:52.302 --> 00:01:55.725
 Together they give the
 central equation of this work.
 
-00:01:52.430 --> 00:01:57.718
+00:01:55.883 --> 00:02:01.022
 The orbit sinks at a rate equal to
 the density of the air, times B,
 
-00:01:57.758 --> 00:02:01.043
+00:02:01.062 --> 00:02:04.043
 times a factor that
 depends only on the orbit.
 
-00:02:01.589 --> 00:02:04.780
+00:02:05.006 --> 00:02:08.180
 Climbing back has a price.
 At 800 kilometres,
 
-00:02:04.820 --> 00:02:09.110
+00:02:08.220 --> 00:02:12.510
 each metre takes about half a
 millimetre per second of extra speed.
 
-00:02:09.268 --> 00:02:13.438
+00:02:12.729 --> 00:02:16.838
 Engineers call that delta-v,
 and it is what empties the tank.
 
-00:02:15.246 --> 00:02:17.836
+00:02:18.964 --> 00:02:21.786
 Now, what do real satellites do?
 
-00:02:17.876 --> 00:02:22.962
+00:02:22.028 --> 00:02:26.662
 The US Space Force tracks them and
 publishes their orbits day after day.
 
-00:02:23.094 --> 00:02:28.599
+00:02:26.806 --> 00:02:32.349
 From each orbit we take one thing,
 how long a lap lasts. The lower the orbit,
 
-00:02:28.639 --> 00:02:33.224
+00:02:32.389 --> 00:02:36.924
 the shorter the lap, and that gives us
 the altitude to within about a metre.
 
-00:02:33.475 --> 00:02:40.442
+00:02:37.848 --> 00:02:45.992
 This is Sentinel-3A, which watches the
 oceans for Europe. Its altitude draws a saw.
 
-00:02:40.565 --> 00:02:44.975
+00:02:46.217 --> 00:02:50.525
 Down with the drag, and up each time
 its operator fires the thrusters.
 
-00:02:45.283 --> 00:02:50.323
+00:02:51.288 --> 00:02:56.357
 We measure the fall between one manoeuvre
 and the next, when drag acts alone.
 
-00:02:50.363 --> 00:02:54.823
+00:02:56.866 --> 00:03:01.070
 We compare the altitude of the first
 days with that of the last ones,
 
-00:02:54.863 --> 00:02:59.513
+00:03:01.110 --> 00:03:05.497
 and leave out the days just after
 each manoeuvre, until the data settle.
 
-00:02:59.730 --> 00:03:07.080
+00:03:05.735 --> 00:03:11.544
+That gives us a pace, in metres a day,
+which we also use for the days left out.
+
+00:03:12.569 --> 00:03:19.921
 In 2024 it lost 2.88 metres a day,
 1,055 in the whole year.
 
-00:03:07.120 --> 00:03:11.420
+00:03:20.411 --> 00:03:24.481
 Getting them back takes
 548 millimetres per second.
 
-00:03:11.460 --> 00:03:16.955
+00:03:24.705 --> 00:03:29.766
 And what did its operator
 write down in its own log? 553.
 
-00:03:18.445 --> 00:03:23.551
+00:03:31.282 --> 00:03:36.543
 We did the same for 16 satellites
 and 144 years of flight.
 
-00:03:23.591 --> 00:03:29.219
+00:03:36.740 --> 00:03:42.811
 In 119 of them the two numbers agree,
 typically to within ten per cent.
 
-00:03:29.259 --> 00:03:35.393
+00:03:42.993 --> 00:03:48.204
 In the rest, the operator was doing
 something else, such as changing orbit.
 
-00:03:35.633 --> 00:03:38.723
+00:03:48.902 --> 00:03:52.074
 So if we can predict how
 fast a satellite sinks,
 
-00:03:38.763 --> 00:03:41.013
+00:03:52.133 --> 00:03:54.274
 we can predict what it has to spend.
 
-00:03:42.860 --> 00:03:47.070
+00:03:56.543 --> 00:04:00.921
 That is the job of our model,
 and it splits the problem in two.
 
-00:03:47.110 --> 00:03:51.925
+00:04:01.241 --> 00:04:05.856
 On one side, everything that
 depends on the Sun and on the orbit.
 
-00:03:51.965 --> 00:03:55.449
+00:04:06.062 --> 00:04:09.166
 We call it X, and we can calculate it.
 
-00:03:55.489 --> 00:03:59.799
+00:04:09.283 --> 00:04:13.460
 On the other, the satellite itself,
 with a single number, B.
 
-00:04:00.195 --> 00:04:04.936
-Let's start with X. We place the
-satellite at 48 points of its day,
+00:04:14.232 --> 00:04:15.946
+Let's start with X.
 
-00:04:04.976 --> 00:04:07.763
-one every half hour. At each of them,
+00:04:16.196 --> 00:04:20.881
+We place the satellite at 48 points
+of its day, one every half hour.
 
-00:04:07.803 --> 00:04:13.983
-an atmosphere model called NRLMSIS
-2.0 tells us how dense the air is,
+00:04:21.089 --> 00:04:24.250
+At each of them, we need to
+know how dense the air is.
 
-00:04:14.023 --> 00:04:16.353
-given how active the Sun was.
+00:04:24.427 --> 00:04:32.330
+Nobody measures that everywhere,
+so we ask an atmosphere model, NRLMSIS 2.0,
 
-00:04:16.525 --> 00:04:20.024
+00:04:32.370 --> 00:04:34.837
+from the US Naval Research Laboratory.
+
+00:04:35.558 --> 00:04:40.382
+It sums up decades of measurements
+by rockets, radars and satellites.
+
+00:04:41.237 --> 00:04:44.457
+Give it a place,
+a time and how active the Sun was,
+
+00:04:44.497 --> 00:04:47.583
+and it answers with the usual
+density of the air there.
+
+00:04:48.089 --> 00:04:51.811
 One point would not be enough.
 Along the same orbit,
 
-00:04:20.064 --> 00:04:24.665
+00:04:51.851 --> 00:04:56.425
 the densest air can be three or
 four times as dense as the thinnest.
 
-00:04:24.705 --> 00:04:28.294
+00:04:56.587 --> 00:04:59.984
 So we average all 48, and that gives us X,
 
-00:04:28.334 --> 00:04:32.041
+00:05:00.024 --> 00:05:03.947
 the metres that a satellite with
 a B of one would lose that day.
 
-00:04:32.081 --> 00:04:35.104
+00:05:04.143 --> 00:05:06.668
 And we repeat it for every day of its life.
 
-00:04:35.281 --> 00:04:40.302
+00:05:08.217 --> 00:05:13.216
 And B? The blueprints are not enough.
 The solar panel turns, so the area
 
-00:04:40.342 --> 00:04:45.182
+00:05:13.256 --> 00:05:18.357
 that meets the air goes from 3 to 12
 square metres and back twice per lap,
 
-00:04:45.222 --> 00:04:48.452
+00:05:18.397 --> 00:05:21.366
 and the drag coefficient
 is never known exactly.
 
-00:04:48.815 --> 00:04:50.885
+00:05:21.996 --> 00:05:24.219
 So we ask the satellite itself.
 
-00:04:50.925 --> 00:04:55.293
+00:05:24.428 --> 00:05:28.457
 We take the metres that it really lost,
 and divide them by X.
 
-00:04:55.662 --> 00:05:04.962
+00:05:28.826 --> 00:05:38.456
 In 2019, with a quiet Sun, Sentinel-3A
 lost 0.24 metres a day, and X was 13.5.
 
-00:05:05.002 --> 00:05:08.306
+00:05:38.627 --> 00:05:41.470
 That makes B 0.018.
 
-00:05:08.381 --> 00:05:14.931
+00:05:41.569 --> 00:05:48.385
 In 2024, with an active Sun, it lost
 2.88 metres a day, twelve times as much.
 
-00:05:14.971 --> 00:05:22.445
+00:05:48.587 --> 00:05:55.609
 But X had grown too, to 132. And B? 0.022.
 
-00:05:22.524 --> 00:05:26.974
+00:05:56.557 --> 00:06:00.988
 The fall was multiplied by twelve,
 and B rose by only a fifth.
 
-00:05:27.174 --> 00:05:29.144
+00:06:01.248 --> 00:06:03.232
 That is the heart of the model,
 
-00:05:29.184 --> 00:05:33.174
+00:06:03.272 --> 00:06:07.188
 one number per satellite that
 hardly changes when the Sun does.
 
-00:05:35.003 --> 00:05:37.133
+00:06:09.840 --> 00:06:12.197
 Explaining the past is easy, though.
 
-00:05:37.173 --> 00:05:43.308
+00:06:12.420 --> 00:06:18.122
 The real test is to predict years that
 the model has never seen. So we hide them.
 
-00:05:43.454 --> 00:05:47.374
+00:06:18.290 --> 00:06:22.509
 We take B from only four years,
 all of them with a quiet Sun,
 
-00:05:47.414 --> 00:05:51.904
+00:06:22.549 --> 00:06:26.718
 and ask the model for the next five,
 with the solar maximum in them.
 
-00:05:52.358 --> 00:05:54.538
+00:06:27.194 --> 00:06:29.642
 And now we uncover what really happened.
 
-00:05:54.578 --> 00:05:58.281
+00:06:29.854 --> 00:06:33.397
 The model follows the rises
 and falls month by month,
 
-00:05:58.321 --> 00:06:03.331
+00:06:33.437 --> 00:06:38.145
 and over each year it comes out
 between 6 and 23 per cent too low.
 
-00:06:03.798 --> 00:06:09.348
+00:06:39.236 --> 00:06:45.441
 With twelve satellites and 69 hidden years,
 the typical error is 12 per cent.
 
-00:06:09.388 --> 00:06:13.568
-Assuming that each year will
-be like the last one gives 27.
+00:06:45.571 --> 00:06:48.741
+Is that good? Compare it
+with the simplest guess,
 
-00:06:15.671 --> 00:06:21.126
+00:06:48.781 --> 00:06:54.651
+that each year will repeat the one before.
+That is typically 27 per cent off.
+
+00:06:57.656 --> 00:07:03.091
 There is still a trap. If the atmosphere
 model were always wrong by the same factor,
 
-00:06:21.200 --> 00:06:24.812
+00:07:03.152 --> 00:07:06.777
 B would quietly make up for it,
 and we would never notice.
 
-00:06:25.106 --> 00:06:29.356
+00:07:07.425 --> 00:07:11.671
 So we do what you would do with a
 kitchen scale, and try a known weight.
 
-00:06:29.486 --> 00:06:33.880
+00:07:11.878 --> 00:07:16.365
 Ours are spheres. They show the air
 the same face however they turn,
 
-00:06:33.920 --> 00:06:37.990
+00:07:16.405 --> 00:07:20.305
 and their size and mass are published,
 so there is nothing to fit.
 
-00:06:38.729 --> 00:06:40.499
+00:07:21.063 --> 00:07:22.814
 We tried eight of them.
 
-00:06:40.638 --> 00:06:46.358
+00:07:23.037 --> 00:07:29.403
 From 300 to 1,100 kilometres, the model
 gets their fall right to within 30 per cent.
 
-00:06:46.398 --> 00:06:50.497
+00:07:29.533 --> 00:07:32.812
 Near 1,500, it is no longer reliable.
 
-00:06:50.849 --> 00:06:56.834
-We also found a weak spot. Below some 600
-kilometres, when the Sun is very quiet,
+00:07:33.840 --> 00:07:35.744
+We also found a weak spot.
 
-00:06:56.874 --> 00:07:00.308
-satellites lose only two
-thirds of what the model says.
+00:07:35.904 --> 00:07:41.100
+When the Sun is very quiet, the atmosphere
+model puts too much air in low orbits.
 
-00:07:00.348 --> 00:07:02.750
-This website corrects for that.
+00:07:41.516 --> 00:07:46.600
+Below some 600 kilometres, where it says
+that a satellite will lose three metres,
 
-00:07:04.470 --> 00:07:09.483
+00:07:46.897 --> 00:07:49.020
+the satellite really loses two.
+
+00:07:49.829 --> 00:07:55.200
+It is the same in the eight orbits that
+we checked, so the mistake is in the air,
+
+00:07:55.240 --> 00:08:00.773
+not in the satellites, and we can correct it.
+When the Sun is that quiet,
+
+00:08:00.813 --> 00:08:04.347
+this website takes away about
+a third of the model's air.
+
+00:08:05.369 --> 00:08:09.893
+As the Sun wakes up, the correction shrinks,
+until it is no longer needed.
+
+00:08:12.745 --> 00:08:17.758
 So what does it cost to stay up?
 We take a satellite like Sentinel-3A,
 
-00:07:09.523 --> 00:07:14.273
+00:08:17.798 --> 00:08:22.548
 and fly it under the real
 Sun of every day since 1954.
 
-00:07:14.944 --> 00:07:16.632
+00:08:23.900 --> 00:08:25.908
 Altitude matters most.
 
-00:07:16.672 --> 00:07:22.383
+00:08:26.076 --> 00:08:31.503
 Holding 800 kilometres takes a quarter
 of a metre per second a year, on average.
 
-00:07:22.423 --> 00:07:28.153
+00:08:31.716 --> 00:08:37.078
 Holding 400 takes 46,
 about 180 times as much.
 
-00:07:28.671 --> 00:07:30.114
+00:08:38.116 --> 00:08:39.819
 Then comes the Sun.
 
-00:07:30.154 --> 00:07:37.786
+00:08:40.092 --> 00:08:47.442
 At 400 kilometres, seven years take
 between 105 and 631 metres per second,
 
-00:07:37.826 --> 00:07:40.212
+00:08:47.482 --> 00:08:49.938
 depending only on when you launch.
 
-00:07:40.252 --> 00:07:44.788
+00:08:50.155 --> 00:08:54.213
 In the worst case, a quarter of
 the satellite has to be propellant.
 
-00:07:45.176 --> 00:07:48.356
+00:08:55.112 --> 00:08:58.451
 That range is far wider
 than the error of the model.
 
-00:07:48.396 --> 00:07:52.746
+00:08:58.712 --> 00:09:02.671
 What nobody can know in advance
 is which Sun a mission will meet.
 
-00:07:54.474 --> 00:07:58.394
+00:09:04.999 --> 00:09:08.919
 And a solar storm?
 In May 2024, the strongest
 
-00:07:58.434 --> 00:08:03.634
+00:09:08.959 --> 00:09:14.429
 in two decades made satellites sink three
 to five times faster than the week before.
 
-00:08:03.674 --> 00:08:07.490
+00:09:14.636 --> 00:09:18.015
 Hubble lost 309 metres in four days.
 
-00:08:07.704 --> 00:08:13.225
+00:09:18.896 --> 00:09:24.571
 But it was soon over. The storm itself
 took nine metres from Sentinel-3B,
 
-00:08:13.265 --> 00:08:16.575
+00:09:24.611 --> 00:09:27.750
 less than one per cent of
 what it spent that year.
 
-00:08:16.747 --> 00:08:22.496
+00:09:28.391 --> 00:09:34.430
 What a storm does change is where satellites are.
 A lower orbit is a faster one,
 
-00:08:22.536 --> 00:08:27.745
+00:09:34.545 --> 00:09:39.370
 so after four days Hubble was some 30
 kilometres ahead of where it was expected.
 
-00:08:29.533 --> 00:08:35.492
+00:09:41.758 --> 00:09:47.820
 So, can we predict it? Yes.
 With public data and one number per satellite,
 
-00:08:35.532 --> 00:08:39.272
+00:09:47.860 --> 00:09:51.751
 we can tell how fast it sinks
 and what it costs to stay up,
 
-00:08:39.312 --> 00:08:42.322
+00:09:51.791 --> 00:09:54.547
 with a typical error of about 15 per cent.
 
-00:08:42.966 --> 00:08:45.856
+00:09:55.211 --> 00:09:58.191
 What the Sun will do next is another matter.
 
-00:08:45.896 --> 00:08:49.806
+00:09:58.506 --> 00:10:02.031
 That is why the forecasts on
 this page come with a range.
 
-00:08:50.080 --> 00:08:52.177
+00:10:02.326 --> 00:10:04.402
 This is the model behind them.
 
-00:08:52.310 --> 00:08:56.596
+00:10:04.854 --> 00:10:08.821
 Choose a satellite, and see what
 the Sun is taking from it today.

@@ -1,7 +1,30 @@
 // 7. A scale and a known weight: why the model needs another test, the spheres that give it, and the weak spot that they and others show.
-import { W, H, ink, soft, line, SUN, AIR, SAT, MODEL, RED, clamp, lerp, seg, smooth, inOut, out, outBack, alpha, number, Chart } from "../engine.js";
+import {
+  W,
+  H,
+  ink,
+  soft,
+  line,
+  SUN,
+  AIR,
+  SAT,
+  MODEL,
+  RED,
+  clamp,
+  lerp,
+  seg,
+  smooth,
+  inOut,
+  out,
+  outBack,
+  pulse,
+  hash,
+  alpha,
+  number,
+  Chart,
+} from "../engine.js";
 import { THREE, view, mirrorBall, lights, reflections } from "../space.js";
-import { cutter, disc } from "../parts.js";
+import { cutter, craftIcon, disc } from "../parts.js";
 
 export async function make({ p, ctx, cue, said, data, picture, chapter }) {
   const cut = cutter(ctx),
@@ -174,6 +197,11 @@ export async function make({ p, ctx, cue, said, data, picture, chapter }) {
     for (const km of [300, 500, 700, 900, 1100, 1300, 1500])
       p.text(number(km), plot.px(km), plot.y + plot.h + 44, { size: 26, fill: soft, align: "center", a: come });
     p.text("altitude (km)", plot.x + plot.w / 2, plot.y + plot.h + 92, { size: 27, fill: soft, align: "center", a: come });
+    p.group({ a: come, x: 96, y: plot.y + plot.h / 2, r: -Math.PI / 2 }, () =>
+      p.text("real fall ÷ the model's", 0, 0, { size: 28, fill: soft, align: "center" }),
+    );
+    p.text("↑  fell more than the model says", plot.x + 14, plot.y + 34, { size: 27, fill: soft, a: come });
+    p.text("↓  fell less", plot.x + 14, plot.y + plot.h - 4, { size: 27, fill: soft, a: come });
     // The same sphere, turning, with the size of each one.
     ball.position.set(0, 0, 0);
     ball.scale.setScalar(2.35);
@@ -218,37 +246,174 @@ export async function make({ p, ctx, cue, said, data, picture, chapter }) {
     p.text("no longer reliable", plot.px(1490) - 104, plot.py(data.spheres.at(-1).ratio) + 46, { size: 28, fill: RED, align: "right", a: far });
   }
 
-  // ---------- The weak spot
+  // ---------- The weak spot: too much air in the model when the Sun is very quiet
+  const PANELS = [
+      { x: 850, name: "In the model", fall: 3 },
+      { x: 1370, name: "In reality", fall: 2 },
+    ],
+    WIDE = 420,
+    TOP = 262,
+    TALL = 560,
+    level = m => TOP + 100 + m * 131,
+    // One in three is only in the model. Without them, both have the same air.
+    grains = Array.from({ length: 54 }, (_, k) => ({ x: hash(k + 0.21), y: hash(k * 1.7 + 0.43), v: 0.7 + 0.6 * hash(k + 0.87), extra: k % 3 === 1 }));
+  // Real pictures of months in which the Sun was waking up, each one with a higher F10.7 than the one before.
+  const waking = data.f107
+      .filter(([y]) => y > 2019.8 && y < 2022.2)
+      .reduce((list, m) => (!list.length || m[1] > list.at(-1)[1] + 3 ? [...list, m] : list), []),
+    file = y => `/sun/cycle/${Math.floor(y)}-${String(Math.floor((y % 1) * 12) + 1).padStart(2, "0")}.jpg`,
+    curve = data.quiet.curve,
+    /** What part of the model's air the site takes away for an F10.7. */
+    away = f => {
+      const k = clamp(curve.findIndex(([v]) => v > f) - 1, 0, curve.length - 2),
+        [[f0, a0], [f1, a1]] = [curve[k], curve[k + 1]];
+      return f >= curve.at(-1)[0] ? 0 : 1 - Math.exp(lerp(Math.log(a0), Math.log(a1), clamp((f - f0) / (f1 - f0))));
+    },
+    fix = new Chart(p, { x: 940, y: 330, w: 820, h: 430, xs: [68, 110], ys: [0, 42] });
   async function weak(t) {
-    const come = smooth(seg(t, K4 + 0.1, K4 + 0.8)),
-      low = smooth(seg(t, said("k4", "below") - 0.3, said("k4", "below") + 0.4)),
-      quiet = smooth(seg(t, said("k4", "quiet") - 0.5, said("k4", "quiet") + 0.2)),
-      lose = inOut(seg(t, said("k4", "lose") - 0.4, said("k4", "thirds") + 0.3)),
-      fix = inOut(seg(t, said("k4", "corrects") - 0.4, said("k4", "corrects") + 0.7)),
-      x = 930,
-      w = 760;
-    // The Sun calms down, month by month, from 2016 to 2019.
-    const at = inOut(seg(t, K4 + 0.2, said("k4", "quiet") + 0.1)) * 44,
-      m = Math.min(43, Math.floor(at)),
-      f = at >= 44 ? 0 : at - m,
-      month = n => `/sun/cycle/${2016 + Math.floor(n / 12)}-${String((n % 12) + 1).padStart(2, "0")}.jpg`;
-    disc(p, await picture(month(at >= 44 ? 44 : m)), 420, 480, 250, { a: come, next: f > 0 ? await picture(month(m + 1)) : null, blend: f });
-    p.text("Below some 600 km", 420, 822, { size: 40, weight: 640, align: "center", a: low });
-    p.text("and with a very quiet Sun", 420, 876, { size: 40, weight: 640, fill: "#ffd3a1", align: "center", a: quiet });
-    p.text("What the model says", x, 320, { size: 36, weight: 600, a: come });
-    p.box(x, 344, w, 104, { r: 12, stroke: SUN, width: 3, fill: alpha(SUN, 0.08), a: come });
-    p.box(x, 344, w * lerp(1, 0.66, fix), 104, { r: 12, fill: SUN, a: come });
-    p.text("What satellites really lose", x, 560, { size: 36, weight: 600, a: Math.min(1, lose * 3) });
-    p.box(x, 584, Math.max(12, w * 0.66 * lose), 104, { r: 12, fill: ink, a: Math.min(1, lose * 3) });
-    p.text("about two thirds", x + w * 0.66 + 26, 648, { size: 34, weight: 600, fill: soft, a: smooth(seg(lose, 0.8, 1)) });
-    p.line(
-      [
-        [x + w * 0.66, 470],
-        [x + w * 0.66, 566],
-      ],
-      { stroke: MODEL, width: 3, dash: [3, 9], a: fix },
-    );
-    p.text("This website corrects for it", x, 800, { size: 44, weight: 640, fill: MODEL, a: fix });
+    const at = (word, nth = 0, line = "k4") => said(line, word, nth),
+      e = (from, long = 0.6) => smooth(seg(t, from, from + long)),
+      come = e(K4 + 0.1, 0.7),
+      SAME = cue("k5") - 0.35,
+      AIR3 = at("when", 0, "k5") - 0.6,
+      WAKE = at("as", 0, "k5") - 0.5;
+    // The Sun calms down, month by month, from 2016 to 2019. At the end it wakes up again.
+    const calm = inOut(seg(t, K4 + 0.2, at("quiet") + 0.1)) * 44,
+      month = n => `/sun/cycle/${2016 + Math.floor(n / 12)}-${String((n % 12) + 1).padStart(2, "0")}.jpg`,
+      up = inOut(seg(t, WAKE + 0.4, at("needed", 0, "k5") + 0.2)),
+      flux = lerp(waking[0][1], waking.at(-1)[1], up),
+      w = clamp(waking.findLastIndex(m => m[1] <= flux), 0, waking.length - 2),
+      m = Math.min(43, Math.floor(calm)),
+      still = calm >= 44,
+      blend = t < WAKE ? (still ? 0 : calm - m) : clamp((flux - waking[w][1]) / (waking[w + 1][1] - waking[w][1]));
+    const awake = e(WAKE - 0.2, 0.8);
+    const sun = [420, 450, 236];
+    if (awake < 1)
+      disc(p, await picture(month(still ? 44 : m)), ...sun, { a: come, next: !still && blend > 0 ? await picture(month(m + 1)) : null, blend: still ? 0 : blend });
+    if (awake > 0) disc(p, await picture(file(waking[w][0])), ...sun, { a: awake, next: blend > 0 ? await picture(file(waking[w + 1][0])) : null, blend, halo: awake === 1 });
+    const quiet = e(at("quiet") - 0.4) * (1 - e(WAKE + 1.6)),
+      low = e(at("below") - 0.3);
+    p.text("A very quiet Sun", 420, 780, { size: 44, weight: 650, fill: "#ffd3a1", align: "center", a: quiet });
+    p.text("The Sun wakes up", 420, 780, { size: 44, weight: 650, fill: "#ffd3a1", align: "center", a: e(WAKE + 2) });
+    p.text("orbits below some 600 km", 420, 832, { size: 32, fill: "#d5dbe2", align: "center", a: low });
+
+    // The same fall in the air of the model and in the real one.
+    const panels = Math.max(1 - e(SAME, 0.35), e(AIR3 + 0.1, 0.5)) * (1 - e(WAKE, 0.35)),
+      much = e(at("much") - 0.3),
+      told = inOut(seg(t, at("lose") - 0.3, at("three") + 0.5)),
+      real = inOut(seg(t, at("really") - 0.2, at("two") + 0.4)),
+      gone = seg(t, at("takes", 0, "k5") - 0.2, at("third", 0, "k5") + 0.2),
+      less = inOut(seg(t, at("away", 0, "k5"), at("air", 1, "k5") + 0.1));
+    p.group({ a: panels * come }, () => {
+      PANELS.forEach(({ x, name, fall }, n) => {
+        const mine = n === 0,
+          depth = mine ? lerp(3, 2, less) * told : 2 * real,
+          mid = x + WIDE / 2;
+        p.text(name, mid, 222, { size: 38, weight: 640, align: "center" });
+        p.box(x, TOP, WIDE, TALL, { r: 18, fill: "rgba(71,150,224,.07)", stroke: "#2c3a4a", width: 2 });
+        p.clip(x + 4, TOP + 4, WIDE - 8, TALL - 8, () =>
+          (mine ? grains : grains.filter(g => !g.extra)).forEach((g, k) => {
+            const own = mine && g.extra ? clamp(gone * 1.9 - (k / 54) * 0.9) : 0,
+              gx = x - 30 + (((g.x * (WIDE + 60) - t * 46 * g.v) % (WIDE + 60)) + WIDE + 60) % (WIDE + 60),
+              gy = TOP + 14 + g.y * (TALL - 28) - 90 * own * own,
+              a = come * (mine && g.extra ? Math.max(0.35, much) : 1) * (1 - smooth(clamp(own * 1.6 - 0.6)));
+            p.line(
+              [
+                [gx + 6, gy],
+                [gx + 26, gy],
+              ],
+              { stroke: own > 0 ? RED : AIR, width: 2, a: a * 0.4 },
+            );
+            p.dot(gx, gy, 5, { fill: own > 0 ? RED : "#7fb9ee", a });
+          }),
+        );
+        for (let v = 0; v < 4; v++)
+          p.line(
+            [
+              [x + 22, level(v)],
+              [x + WIDE - 22, level(v)],
+            ],
+            { stroke: ink, width: 2, dash: [2, 9], a: low * (v ? 0.32 : 0.75) },
+          );
+        const on = mine ? told : real;
+        if (depth > 0.12) p.arrow(mid, level(0), mid, level(depth) - 24, { stroke: ink, width: 6, head: 22 });
+        craftIcon(p, mid, level(depth), 1.3, { a: low });
+        p.rich(
+          [
+            [`${mine && less > 0.02 ? number(lerp(3, 2, less), less < 0.98 ? 1 : 0) : fall} m`, { weight: 700, size: 60, fill: mine && less > 0.5 ? MODEL : ink }],
+            [" lost", { size: 36, fill: soft }],
+          ],
+          mid,
+          892,
+          { align: "center", a: smooth(clamp(on * 3 - 2)) },
+        );
+      });
+      for (let v = 0; v < 4; v++)
+        p.text(v ? `−${v} m` : "0 m", (PANELS[0].x + WIDE + PANELS[1].x) / 2, level(v) + 9, { size: 27, fill: soft, align: "center", a: low });
+      p.text("too much air", PANELS[0].x + WIDE / 2, TOP + 42, { size: 32, weight: 640, fill: "#a9d3fb", align: "center", halo: 12, a: much * (1 - e(SAME, 0.4)) });
+      p.text("a third of the air, taken away", PANELS[0].x + WIDE / 2, TOP + 42, { size: 30, weight: 640, fill: RED, align: "center", halo: 12, a: e(at("third", 0, "k5") - 0.3) });
+    });
+
+    // The same in the eight orbits.
+    const eight = pulse(t, SAME + 0.35, AIR3 + 0.1, 0.5, 0.35);
+    if (eight > 0)
+      p.group({ a: eight }, () => {
+        const x0 = 850,
+          wide = 940 / 8,
+          top = 330,
+          deep = 400,
+          grow = seg(t, at("same", 0, "k5") - 0.2, at("orbits", 0, "k5") + 0.7);
+        p.text("Eight orbits, all with a very quiet Sun", 1320, 222, { size: 38, weight: 640, align: "center" });
+        p.line(
+          [
+            [x0, top],
+            [x0 + 940, top],
+          ],
+          { stroke: "#8794a3", width: 2.5 },
+        );
+        p.line(
+          [
+            [x0, top + deep],
+            [x0 + 940, top + deep],
+          ],
+          { stroke: AIR, width: 3, dash: [12, 10] },
+        );
+        p.text("what the model says they lose", x0 + 470, top + deep + 42, { size: 29, weight: 600, fill: "#8cc6ff", align: "center" });
+        data.quiet.orbits.forEach(([name, ratio], n) => {
+          const g = inOut(clamp(grow * 2 - (n / 8) * 1)),
+            x = x0 + (n + 0.5) * wide,
+            y = top + deep * ratio * g;
+          p.text(name, x, top - 22 - (n % 2 ? 32 : 0), { size: 23, weight: 560, fill: "#d5dbe2", align: "center" });
+          if (g > 0.08) p.arrow(x, top, x, y - 17, { stroke: ink, width: 5, head: 18 });
+          craftIcon(p, x, y, 0.82, { a: clamp(g * 5) });
+        });
+        p.text("They all lose about two thirds of that.", 1320, 850, { size: 36, weight: 620, align: "center", a: e(at("checked", 0, "k5") - 0.2) });
+        p.text("The mistake is in the air, not in the satellites.", 1320, 902, { size: 36, weight: 620, fill: MODEL, align: "center", a: e(at("mistake", 0, "k5") - 0.3) });
+      });
+
+    // How much is taken away as the Sun wakes up: the curve that the site uses.
+    const chart = e(WAKE + 0.35, 0.6);
+    if (chart > 0)
+      p.group({ a: chart }, () => {
+        const px = fix.px(flux),
+          part = away(flux),
+          py = fix.py(part * 100),
+          list = Array.from({ length: 85 }, (_, n) => [68 + n / 2, 100 * away(68 + n / 2)]);
+        p.text("Air that this website takes away from the model", 1320, 222, { size: 38, weight: 640, align: "center" });
+        fix.gridY([0, 10, 20, 30, 40], v => `${v} %`, { size: 26 });
+        fix.ticksX([70, 80, 90, 100, 110], String, { size: 26 });
+        p.text("F10.7, the activity of the Sun (sfu)", fix.x + fix.w / 2, fix.y + fix.h + 88, { size: 28, fill: soft, align: "center" });
+        p.line(fix.at(list), { stroke: RED, width: 3, a: 0.35 });
+        p.clip(fix.x, fix.y, px - fix.x, fix.h + 4, () => {
+          fix.area(list, RED, { a: 0.35 });
+          p.line(fix.at(list), { stroke: RED, width: 6 });
+        });
+        p.glow(px, py, 46, RED, 0.8);
+        p.dot(px, py, 10, { fill: "#fff" });
+        p.text(part > 0.004 ? `−${Math.round(part * 100)} %` : "0 %", Math.min(px + 26, 1680), py - 26, { size: 58, weight: 700, halo: 12 });
+        p.text("Active Sun: nothing to correct", 1320, 908, { size: 40, weight: 650, fill: MODEL, align: "center", a: e(at("needed", 0, "k5") - 0.1) });
+      });
+    p.text(`F10.7  ${Math.round(t < WAKE ? 70 : flux)}`, 420, 884, { size: 32, weight: 600, fill: SUN, align: "center", a: e(at("quiet") - 0.1) });
   }
   return cut([
     [0, trap],

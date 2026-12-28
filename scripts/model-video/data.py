@@ -11,6 +11,7 @@ height. It also checks the numbers that the narrator says, and stops if one of t
 import datetime as dt
 import json
 import math
+import subprocess
 import sys
 from pathlib import Path
 
@@ -211,6 +212,13 @@ for s in storm["satellites"]:
             ],
         }
 
+# ---------- What the site takes away from the model's air when the Sun is quiet, and the eight orbits that show it
+out["quiet"] = json.loads(
+    subprocess.run(
+        ["node", "--experimental-strip-types", "--no-warnings", Path(__file__).with_name("quiet.mjs"), LAB], capture_output=True, check=True, text=True
+    ).stdout
+)
+
 
 # ---------- What the narrator says, against the numbers of the report
 def check(what, value, low, high):
@@ -225,6 +233,7 @@ need = {y["anio"]: y for s in act["satelites"] if s["nombre"] == "Sentinel-3A" f
 four, eight = application["altitudes"]["400"], application["altitudes"]["800"]
 by_storm = {s["nombre"]: s for s in application["tormenta"]["satelites"]}
 sph = {s["name"]: s["ratio"] for s in out["spheres"]}
+quiet, taken = [v for _, v in out["quiet"]["orbits"]], dict(out["quiet"]["curve"])
 results = [
     check("speed at 800 km, more than 7 km/s", math.sqrt(dm.MU / 7178137) / 1000, 7.0, 7.6),
     check("one lap of Sentinel-3A takes 101 minutes", 1440 / figures["modelo"]["puntos_orbita"]["vueltas_por_dia"], 100.5, 101.5),
@@ -279,6 +288,11 @@ results = [
         0.01,
     ),
     check("Hubble a hundred metres lower than expected", by_storm["Hubble Space Telescope"]["extra_m"], 95, 110),
+    check("eight orbits under a very quiet Sun", len(quiet), 8, 8),
+    check("where the model says three metres they lose two, lowest", min(quiet) * 3, 1.7, 2.1),
+    check("and highest", max(quiet) * 3, 1.7, 2.1),
+    check("the site takes away a third of the air", 1 - min(taken.values()), 0.3, 0.37),
+    check("and nothing from F10.7 105 on", taken[max(taken)], 1, 1),
 ]
 if not all(results):
     sys.exit("some number of the narration does not match the report")

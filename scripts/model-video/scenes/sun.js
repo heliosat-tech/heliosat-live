@@ -6,7 +6,6 @@ import {
   soft,
   faint,
   line,
-  back,
   SUN,
   AIR,
   SAT,
@@ -223,7 +222,7 @@ export async function make({ p, ctx, cue, ends, said, data, picture, chapter }) 
       come = smooth(seg(t, S3, S3 + 0.7)),
       at = t < quiet ? lerp(2026.4, 2019.6, inOut(seg(t, S3 + 0.4, quiet))) : lerp(2019.6, 2024.63, move);
     await sunAt(at, 440, 480, lerp(372, 312, come));
-    const wave = pulse(t, said("s3", "strength") - 0.3, S4, 0.6),
+    const wave = smooth(seg(t, said("s3", "strength") - 0.3, said("s3", "strength") + 0.3)),
       top = 330,
       tag = out(seg(t, said("s3", "f") - 0.15, said("s3", "f") + 0.6));
     p.text("F10.7", 1010, 190, { size: 110, weight: 700, a: tag });
@@ -244,16 +243,20 @@ export async function make({ p, ctx, cue, ends, said, data, picture, chapter }) 
     p.line(pts, { stroke: g, width: 5, a: wave, part: out(seg(t, said("s3", "strength") - 0.3, said("s3", "signal") + 0.6)) });
     ctx.restore();
     const crest = 800 + ((((0.25 * long + t * 190 - 800) % long) + long) % long) + long * 2,
-      ruler = pulse(t, said("s3", "wavelength") - 0.2, S4, 0.5),
+      ruler = smooth(seg(t, said("s3", "wavelength") - 0.2, said("s3", "wavelength") + 0.3)),
       ry = top - 72;
     p.group({ a: ruler * wave }, () => {
-      p.line(
-        [
-          [crest, ry],
-          [crest + long, ry],
-        ],
-        { stroke: ink, width: 3 },
-      );
+      for (const [from, to] of [
+        [crest, crest + long / 2 - 72],
+        [crest + long / 2 + 72, crest + long],
+      ])
+        p.line(
+          [
+            [from, ry],
+            [to, ry],
+          ],
+          { stroke: ink, width: 3 },
+        );
       for (const x of [crest, crest + long])
         p.line(
           [
@@ -262,18 +265,18 @@ export async function make({ p, ctx, cue, ends, said, data, picture, chapter }) 
           ],
           { stroke: ink, width: 3 },
         );
-      p.box(crest + long / 2 - 72, ry - 25, 144, 46, { r: 8, fill: back });
       p.text("10.7 cm", crest + long / 2, ry + 9, { size: 30, weight: 640, align: "center" });
     });
     // The curve of the same years, with the two levels to remember.
     const show = smooth(seg(t, quiet - 0.5, quiet + 0.4)),
       drawn = inOut(seg(t, quiet - 0.5, quiet + 1.3));
     if (show <= 0) return;
+    p.text("F10.7, in solar flux units (sfu)", chart.x - 52, chart.y - 26, { size: 26, fill: soft, a: show });
     chart.gridY([100, 150, 200, 250], String, { a: show });
     chart.ticksX([2016, 2018, 2020, 2022, 2024, 2026], String, { a: show });
     chart.area(curve, SUN, { a: 0.18 * show, part: drawn });
     p.line(chart.at(curve), { stroke: SUN, width: 4, a: show, part: drawn });
-    const low = pulse(t, quiet + 0.2, S4, 0.5),
+    const low = smooth(seg(t, quiet + 0.2, quiet + 0.7)),
       high = smooth(seg(t, busy + 0.5, busy + 1.3)),
       x = chart.px(at),
       y = chart.py(flux(at));

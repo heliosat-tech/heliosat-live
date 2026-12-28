@@ -66,8 +66,11 @@ def bars(start, end):
 
 
 def cycle(text, n):
+    """The chords of a part, repeated if it is longer, and always with the same two at the end, which lead to the next part."""
     c = text.split()
-    return [c[k % len(c)] for k in range(n)]
+    if len(c) < 3:
+        return (c * n)[:n]
+    return [c[:-2][k % (len(c) - 2)] for k in range(max(0, n - 2))] + c[-2:][-n:]
 
 
 def part(name, a, b, text, **levels):
@@ -75,7 +78,8 @@ def part(name, a, b, text, **levels):
 
 
 ch = lambda name: (chapters[name]["start"], chapters[name]["end"])
-m8, h3, o2, a1yes = cue("m8") - 0.3, cue("h3") - 0.3, cue("o2") - 0.3, said("a1", "yes") - 0.1
+m9, m3, m8, h3, k4, o2 = (cue(l) - 0.3 for l in ("m9", "m3", "m8", "h3", "k4", "o2"))
+a1yes = said("a1", "yes") - 0.1
 score = [
     part("problem", 0, card, "Bm Bm G G Em Em F#m F#m G As", pad=0.85, glass=0.6, piano=0.5, bass=0.25),
     section("card", card, chapters["sun"]["start"], ["D", "D"], pad=1.1, strings=0.8, piano=1, bass=0.8, theme=1),
@@ -92,22 +96,14 @@ score = [
         kick=0.5,
         shaker=0.4,
     ),
-    part(
-        "model",
-        ch("model")[0],
-        m8,
-        "D D Bm Bm G G A A D D F#m F#m G G As As Bm Bm G G D D A A Em Em G G As As",
-        pad=0.8,
-        piano=0.42,
-        pluck=0.55,
-        bass=0.6,
-        kick=0.4,
-        shaker=0.3,
-    ),
+    part("model", ch("model")[0], m9, "D D Bm Bm G G A A", pad=0.8, piano=0.42, pluck=0.55, bass=0.6, kick=0.4, shaker=0.3),
+    part("air", m9, m3, "Bm Bm G G D D A A", pad=0.95, piano=0.45, glass=0.4, pluck=0.35, bass=0.5),
+    part("divide", m3, m8, "D D F#m F#m G G As As Bm Bm G G D D A A Em Em G G As As", pad=0.8, piano=0.42, pluck=0.55, bass=0.6, kick=0.4, shaker=0.3),
     part("heart", m8, ch("model")[1], "D Bm G A", pad=0.95, strings=0.75, piano=0.7, pluck=0.5, bass=0.8, kick=0.4, theme=1),
     part("hidden", ch("hidden")[0], h3, "Em Em C C", pad=0.7, pluck=0.5, low=0.5, bass=0.8, kick=0.6),
     part("uncover", h3, ch("hidden")[1], "D D G A Bm G As As", pad=1, strings=0.6, piano=0.6, pluck=0.5, bass=0.7, kick=0.4),
-    part("spheres", *ch("spheres"), "D D G G Bm Bm A A D D G G Em As As", pad=0.62, piano=0.4, pluck=0.8, bass=0.3),
+    part("spheres", ch("spheres")[0], k4, "D D G G Bm Bm A A D D G G Em As As", pad=0.62, piano=0.4, pluck=0.8, bass=0.3),
+    part("weak", k4, ch("spheres")[1], "Em Em C C G G Bm Bm G G D D Em As As", pad=0.8, piano=0.45, glass=0.3, pluck=0.55, bass=0.5),
     part("cost", *ch("cost"), "Bm Bm G G D D A A Bm Bm G G Em G As As", pad=0.8, piano=0.35, pluck=0.5, bass=0.7, kick=0.45, shaker=0.3),
     part("storm", ch("storm")[0], o2, "Em Em C C", pad=0.95, low=0.6, bass=0.9, kick=0.7),
     part("after", o2, ch("storm")[1], "G G D D Bm Em As", pad=0.8, piano=0.45, glass=0.4, bass=0.5),
@@ -440,6 +436,10 @@ grid = np.linspace(0, 1, 4001)
 eased = np.array([ease(v) for v in grid])
 for n in range(48):
     tick(a + (b - a) * float(np.interp((n + 0.4) / 48, eased, grid)), -37, 86 + [0, 4, 7, 12][n % 4], 0.6 * np.sin(n * 0.9))
+for word, note, pan in (("rockets", 78, -0.2), ("radars", 81, 0.1), ("satellites", 85, 0.4)):
+    glass(said("m9", word) - 0.1, note, -40, pan)
+glass(said("m9", "answers") + 0.4, 90, -35)
+whoosh(said("m9", "density") + 0.6, -36, 1.8, 600, 2800, -0.3)
 whoosh(said("m3", "repeat") + 0.4, -34, 1.4)
 glass(said("m7", "zero"), 90, -33, 0.3)
 glass(said("m6", "zero", 1), 85, -35, 0.3)
@@ -461,6 +461,10 @@ for n in range(8):
         -38,
         -0.6 + n * 0.17,
     )
+for n in range(8):
+    glass(said("k5", "same") - 0.1 + (n + 3) / 16 * (said("k5", "orbits") + 0.9 - said("k5", "same")), [73, 74, 78, 81, 85, 86, 90, 93][n], -41, -0.2 + n * 0.1)
+whoosh(said("k5", "takes") + 0.7, -33, 1.6, 400, 2600, 0.1)
+glass(said("k5", "needed"), 90, -35, 0.3)
 storm, calm = chapters["storm"]["start"], cue("o2")
 boom(storm + 0.4, -18)
 boom(said("o1", "strongest") - 0.1, -21)

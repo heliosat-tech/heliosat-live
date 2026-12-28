@@ -4,7 +4,7 @@ import { THREE, view, satellite, mirrorBall, lights, reflections, onScreen } fro
 import { cutter } from "../parts.js";
 import { flight } from "../flight.js";
 
-export async function make({ p, ctx, cue, said, chapter }) {
+export async function make({ p, ctx, cue, ends, said, chapter }) {
   const { shot, stream, craft, fire, draw, lens } = await flight({ p, ctx }),
     cut = cutter(ctx);
   const D2 = cue("d2") - 0.4,
@@ -147,7 +147,7 @@ export async function make({ p, ctx, cue, said, chapter }) {
     p.text("mass", fx + top + 40, y + 78, { size: 34, fill: soft, a: mass * words });
     if (up <= 0) return;
     // The two of them, in the same air, starting from the same height.
-    const go = seg(t, said("d2", "large") + 0.2, D3 + 0.3),
+    const go = seg(t, said("d2", "large") + 0.2, ends("d2") + 0.1),
       fall1 = 2.5 * smooth(go) ** 1.05,
       fall2 = 0.43 * smooth(go),
       start = 0.35;

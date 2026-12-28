@@ -1,5 +1,5 @@
 {
- "seconds": 545,
+ "seconds": 619,
  "chapters": [
   {
    "title": "A little air, every day",
@@ -24,7 +24,7 @@
   },
   {
    "title": "From air to propellant",
-   "start": 84.4,
+   "start": 86.3,
    "text": [
     "How does air turn into lost altitude? It depends on how dense the air is, how fast the satellite goes, and how easily the air can slow it down.",
     "That last part is the ballistic coefficient, B. It is the area that meets the air, times a drag coefficient, divided by the mass. A large, light satellite is slowed down much more than a small, heavy one.",
@@ -34,12 +34,13 @@
   },
   {
    "title": "What satellites really do",
-   "start": 134.3,
+   "start": 138,
    "text": [
     "Now, what do real satellites do? The US Space Force tracks them and publishes their orbits day after day.",
     "From each orbit we take one thing, how long a lap lasts. The lower the orbit, the shorter the lap, and that gives us the altitude to within about a metre.",
     "This is Sentinel-3A, which watches the oceans for Europe. Its altitude draws a saw. Down with the drag, and up each time its operator fires the thrusters.",
     "We measure the fall between one manoeuvre and the next, when drag acts alone. We compare the altitude of the first days with that of the last ones, and leave out the days just after each manoeuvre, until the data settle.",
+    "That gives us a pace, in metres a day, which we also use for the days left out.",
     "In 2024 it lost 2.88 metres a day, 1,055 in the whole year. Getting them back takes 548 millimetres per second. And what did its operator write down in its own log? 553.",
     "We did the same for 16 satellites and 144 years of flight. In 119 of them the two numbers agree, typically to within ten per cent. In the rest, the operator was doing something else, such as changing orbit.",
     "So if we can predict how fast a satellite sinks, we can predict what it has to spend."
@@ -47,10 +48,11 @@
   },
   {
    "title": "One number per satellite",
-   "start": 221.9,
+   "start": 235.5,
    "text": [
     "That is the job of our model, and it splits the problem in two. On one side, everything that depends on the Sun and on the orbit. We call it X, and we can calculate it. On the other, the satellite itself, with a single number, B.",
-    "Let's start with X. We place the satellite at 48 points of its day, one every half hour. At each of them, an atmosphere model called NRLMSIS 2.0 tells us how dense the air is, given how active the Sun was.",
+    "Let's start with X. We place the satellite at 48 points of its day, one every half hour. At each of them, we need to know how dense the air is.",
+    "Nobody measures that everywhere, so we ask an atmosphere model, NRLMSIS 2.0, from the US Naval Research Laboratory. It sums up decades of measurements by rockets, radars and satellites. Give it a place, a time and how active the Sun was, and it answers with the usual density of the air there.",
     "One point would not be enough. Along the same orbit, the densest air can be three or four times as dense as the thinnest. So we average all 48, and that gives us X, the metres that a satellite with a B of one would lose that day. And we repeat it for every day of its life.",
     "And B? The blueprints are not enough. The solar panel turns, so the area that meets the air goes from 3 to 12 square metres and back twice per lap, and the drag coefficient is never known exactly.",
     "So we ask the satellite itself. We take the metres that it really lost, and divide them by X.",
@@ -61,27 +63,28 @@
   },
   {
    "title": "Years it had never seen",
-   "start": 334,
+   "start": 368.8,
    "text": [
     "Explaining the past is easy, though. The real test is to predict years that the model has never seen. So we hide them.",
     "We take B from only four years, all of them with a quiet Sun, and ask the model for the next five, with the solar maximum in them.",
     "And now we uncover what really happened. The model follows the rises and falls month by month, and over each year it comes out between 6 and 23 per cent too low.",
-    "With twelve satellites and 69 hidden years, the typical error is 12 per cent. Assuming that each year will be like the last one gives 27."
+    "With twelve satellites and 69 hidden years, the typical error is 12 per cent. Is that good? Compare it with the simplest guess, that each year will repeat the one before. That is typically 27 per cent off."
    ]
   },
   {
    "title": "A scale and a known weight",
-   "start": 374.7,
+   "start": 416.6,
    "text": [
     "There is still a trap. If the atmosphere model were always wrong by the same factor, B would quietly make up for it, and we would never notice.",
     "So we do what you would do with a kitchen scale, and try a known weight. Ours are spheres. They show the air the same face however they turn, and their size and mass are published, so there is nothing to fit.",
     "We tried eight of them. From 300 to 1,100 kilometres, the model gets their fall right to within 30 per cent. Near 1,500, it is no longer reliable.",
-    "We also found a weak spot. Below some 600 kilometres, when the Sun is very quiet, satellites lose only two thirds of what the model says. This website corrects for that."
+    "We also found a weak spot. When the Sun is very quiet, the atmosphere model puts too much air in low orbits. Below some 600 kilometres, where it says that a satellite will lose three metres, the satellite really loses two.",
+    "It is the same in the eight orbits that we checked, so the mistake is in the air, not in the satellites, and we can correct it. When the Sun is that quiet, this website takes away about a third of the model's air. As the Sun wakes up, the correction shrinks, until it is no longer needed."
    ]
   },
   {
    "title": "The price of staying up",
-   "start": 423.5,
+   "start": 491.8,
    "text": [
     "So what does it cost to stay up? We take a satellite like Sentinel-3A, and fly it under the real Sun of every day since 1954.",
     "Altitude matters most. Holding 800 kilometres takes a quarter of a metre per second a year, on average. Holding 400 takes 46, about 180 times as much.",
@@ -91,7 +94,7 @@
   },
   {
    "title": "And a solar storm?",
-   "start": 473.5,
+   "start": 544,
    "text": [
     "And a solar storm? In May 2024, the strongest in two decades made satellites sink three to five times faster than the week before. Hubble lost 309 metres in four days.",
     "But it was soon over. The storm itself took nine metres from Sentinel-3B, less than one per cent of what it spent that year.",
@@ -100,7 +103,7 @@
   },
   {
    "title": "So, can we predict it?",
-   "start": 508.5,
+   "start": 580.8,
    "text": [
     "So, can we predict it? Yes. With public data and one number per satellite, we can tell how fast it sinks and what it costs to stay up, with a typical error of about 15 per cent.",
     "What the Sun will do next is another matter. That is why the forecasts on this page come with a range.",

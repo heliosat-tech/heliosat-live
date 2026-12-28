@@ -4,7 +4,7 @@ A public website about what atmospheric drag does to a satellite. For any satell
 
 | View | What it answers |
 |---|---|
-| `/` | What is happening to one satellite, what drag will do to it in the coming weeks, what it has done lately and whether there is a storm. Without a list of satellites it shows the ISS as an example. At the bottom, a film of nine minutes explains the model behind the figures. |
+| `/` | What is happening to one satellite, what drag will do to it in the coming weeks, what it has done lately and whether there is a storm. Without a list of satellites it shows the ISS as an example. At the bottom, a film of ten minutes, with optional subtitles, explains the model behind the figures. |
 | `/?view=satellites` | The satellites that the user follows, with what each one is doing, its altitude, what drag takes and when it would fall. Also where they are on the globe, a layer with the density of the air (250 to 800 km) and space-weather alerts. |
 | `/?view=forecast&sat=25544` | The drag forecast of a satellite in orbit, or of one in design: altitude loss, time left in orbit, the delta-v or propellant to hold its altitude, the five-year rule, other altitudes and a storm like the one of May 2024. |
 | `/?view=weather` | Whether there is a storm and what comes next, beside the Sun as it looks now. Then the way of a storm in one drawing, from the Sun to a satellite, with the readings of each step now, on a calm day and in a storm like the one of May 2024. After that, what it does to the drag of any satellite over days, weeks and years, what it costs each one in the list and the NOAA bulletins. |

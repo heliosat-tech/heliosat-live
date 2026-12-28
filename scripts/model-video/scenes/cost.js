@@ -2,7 +2,7 @@
 import { W, ink, soft, line, SUN, SAT, MODEL, clamp, lerp, seg, smooth, inOut, out, outBack, pulse, number, Chart } from "../engine.js";
 import { cutter, craftIcon, disc } from "../parts.js";
 
-export async function make({ p, ctx, cue, said, data, picture }) {
+export async function make({ p, ctx, cue, ends, said, data, picture }) {
   const cut = cutter(ctx),
     C2 = cue("c2") - 0.4,
     C3 = cue("c3") - 0.4,
@@ -14,7 +14,7 @@ export async function make({ p, ctx, cue, said, data, picture }) {
   const long = new Chart(p, { x: 150, y: 420, w: 1620, h: 420, xs: [1954, 2026], ys: [55, 290] });
   function flying(t) {
     const come = smooth(seg(t, said("c1", "we") - 0.1, said("c1", "we") + 0.6)),
-      go = inOut(seg(t, said("c1", "fly") - 0.5, C2 + 0.1)),
+      go = inOut(seg(t, said("c1", "fly") - 0.5, ends("c1") + 0.2)),
       at = lerp(1954, 2026, go),
       pts = long.at(sun),
       k = Math.min(sun.length - 1, Math.round(go * (sun.length - 1)));
@@ -25,6 +25,7 @@ export async function make({ p, ctx, cue, said, data, picture }) {
       a: 1 - smooth(seg(t, said("c1", "we") - 0.4, said("c1", "we"))),
       t: seg(t, cue("c1") - 0.45, cue("c1") + 1.6),
     });
+    long.gridY([100, 200], String, { a: come });
     long.area(sun, SUN, { a: 0.1 * come });
     p.line(pts, { stroke: "#5f5140", width: 3, a: come });
     if (go > 0) {
@@ -33,7 +34,7 @@ export async function make({ p, ctx, cue, said, data, picture }) {
     }
     for (let y = 1960; y <= 2020; y += 10) p.text(y, long.px(y), long.y + long.h + 46, { size: 28, fill: soft, align: "center", a: come });
     p.text("The real Sun of every day", 150, 200, { size: 54, weight: 660, a: come });
-    p.text("activity of the Sun, F10.7", 152, 248, { size: 30, fill: soft, a: come });
+    p.text("activity of the Sun: F10.7, in solar flux units (sfu)", 152, 248, { size: 30, fill: soft, a: come });
     const year = Math.min(2025, Math.floor(at));
     p.text(year, 1770, 236, { size: 120, weight: 700, align: "right", a: come * smooth(seg(t, said("c1", "fly") - 0.7, said("c1", "fly") - 0.2)) });
     const x = long.px(at),

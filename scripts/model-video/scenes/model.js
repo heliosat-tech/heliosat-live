@@ -149,8 +149,11 @@ export async function make({ p, ctx, cue, ends, said, data, picture, chapter }) 
     side = normal.clone().multiplyScalar(normal.dot(sunDir) > 0 ? 1 : -1);
   const SAMPLE = said("m2", "place") - 0.3,
     SAMPLED = said("m2", "hour") + 0.5,
-    BOX = said("m2", "atmosphere") - 0.4,
-    LIT = said("m2", "tells") - 0.35,
+    WONDER = said("m2", "each") - 0.2,
+    BOX = said("m9", "atmosphere") - 0.4,
+    ASK = said("m9", "give") - 0.2,
+    ANSWER = said("m9", "answers") - 0.3,
+    LIT = said("m9", "density") - 0.5,
     UNROLL = said("m3", "same") - 0.5,
     MEAN = said("m3", "average") - 0.25,
     EACH = said("m3", "repeat") - 0.4;
@@ -161,23 +164,152 @@ export async function make({ p, ctx, cue, ends, said, data, picture, chapter }) 
     long = new Chart(p, { x: 210, y: 270, w: 1540, h: 560, xs: [X0, X1], ys: [0, 500] }),
     DATE = (Date.UTC(2024, 10, 23) - DAY0) / 864e5,
     spot = [long.px(DATE), long.py(day.x)];
-  function points(t) {
-    const un = inOut(seg(t, UNROLL, UNROLL + 1.7)),
-      k = seg(t, M2, UNROLL),
-      leave = inOut(seg(t, EACH, EACH + 1.1));
-    if (leave >= 1) return daily(t, 1);
-    // The Earth and the orbit, seen almost from the side of the plane, so that it looks open.
+  /** The Earth and the orbit, seen almost from the side of the plane, so that it looks open. */
+  function aim(t) {
     const from = side
       .clone()
       .multiplyScalar(0.7)
       .addScaledVector(new THREE.Vector3(0, 1, 0), 0.14)
       .addScaledVector(sunDir, 0.52)
       .normalize()
-      .applyAxisAngle(new THREE.Vector3(0, 1, 0), 0.1 - 0.2 * k);
+      .applyAxisAngle(new THREE.Vector3(0, 1, 0), 0.13 - 0.26 * seg(t, M2, UNROLL));
     eye.position.copy(from).multiplyScalar(6.5);
     eye.lookAt(0, 0, 0);
     eye.setViewOffset(W, H, 385, 0, W, H);
     eye.updateMatrixWorld();
+  }
+  // The point that asks first: the one closest to the panel when the narrator says "a place".
+  aim(said("m9", "place"));
+  const first = day.u
+    .map((u, n) => ({ n, v: onOrbit(u) }))
+    .filter(({ v }) => !behind(v))
+    .reduce((a, b) => (onScreen(b.v, eye).x > onScreen(a.v, eye).x ? b : a)).n;
+  // ---------- The atmosphere model: what it is made of, what it needs and what it gives
+  const MX = 1440, // the middle of the panel
+    MY = 466;
+  const rocket = (x, y, a) =>
+      p.group({ a, x, y, r: 0.35 }, c => {
+        c.fillStyle = SUN;
+        c.beginPath();
+        c.moveTo(-8, 26);
+        c.quadraticCurveTo(0, 60, 8, 26);
+        c.fill();
+        c.fillStyle = "#5b86c9";
+        c.beginPath();
+        c.moveTo(-12, 2);
+        c.lineTo(-25, 28);
+        c.lineTo(25, 28);
+        c.lineTo(12, 2);
+        c.fill();
+        c.fillStyle = "#dfe6ee";
+        c.beginPath();
+        c.moveTo(0, -46);
+        c.quadraticCurveTo(17, -22, 13, 26);
+        c.lineTo(-13, 26);
+        c.quadraticCurveTo(-17, -22, 0, -46);
+        c.fill();
+        p.dot(0, -10, 6, { fill: "#24466b" });
+      }),
+    dish = (x, y, a) =>
+      p.group({ a, x, y }, c => {
+        p.shape(
+          [
+            [-6, 4],
+            [6, 4],
+            [20, 38],
+            [-20, 38],
+          ],
+          { fill: "#7d8996" },
+        );
+        c.rotate(-0.7);
+        c.fillStyle = "#dfe6ee";
+        c.beginPath();
+        c.arc(-14, 0, 34, -1.15, 1.15);
+        c.fill();
+        c.fillStyle = "#24466b";
+        c.beginPath();
+        c.ellipse(0, 0, 8, 31, 0, 0, 7);
+        c.fill();
+        p.line(
+          [
+            [2, 0],
+            [26, 0],
+          ],
+          { stroke: "#dfe6ee", width: 3 },
+        );
+        p.dot(28, 0, 5, { fill: SUN });
+      });
+  /** The panel, and the point of the orbit that asks and gets its answer. */
+  function model(t, from) {
+    const show = pulse(t, BOX, UNROLL + 0.2, 0.5, 0.5);
+    if (show <= 0) return;
+    const e = (word, before = 0.3) => smooth(seg(t, said("m9", word) - before, said("m9", word) - before + 0.5)),
+      named = smooth(seg(t, said("m9", "model") + 0.2, said("m9", "model") + 0.7)),
+      made = pulse(t, said("m9", "sums") - 0.1, ASK + 0.2, 0.5, 0.4),
+      gives = smooth(seg(t, ANSWER, ANSWER + 0.6));
+    p.group({ a: show }, () => {
+      p.box(MX - 260, MY, 520, 132, { r: 20, fill: "#12161b", stroke: AIR, width: 2.5 });
+      p.text("an atmosphere model", MX, MY + 78, { size: 38, weight: 600, fill: "#d5dbe2", align: "center", a: 1 - named });
+      p.text("NRLMSIS 2.0", MX, MY + 66, { size: 50, weight: 680, align: "center", a: named });
+      p.text("US Naval Research Laboratory", MX, MY + 106, { size: 27, fill: soft, align: "center", a: e("naval", 0.6) });
+      // What it was made from.
+      p.group({ a: made }, () => {
+        p.text("Decades of measurements", MX, 214, { size: 36, weight: 620, align: "center", a: e("decades") });
+        [
+          ["rockets", "rockets", rocket],
+          ["radars", "radars", dish],
+          ["satellites", "satellites", (x, y, a) => craftIcon(p, x, y, 0.82, { a, tilt: -0.3 })],
+        ].forEach(([word, name, icon], n) => {
+          const on = e(word, 0.4),
+            x = MX + (n - 1) * 180;
+          icon(x, 300, on);
+          p.text(name, x, 384, { size: 27, fill: "#d5dbe2", align: "center", a: on });
+          for (let q = 0; q < 4; q++) {
+            const f = (t * 0.55 + q / 4 + n * 0.13) % 1;
+            p.dot(lerp(x, MX + (n - 1) * 120, f), lerp(402, MY - 4, f), 4, { fill: AIR, a: on * Math.sin(f * Math.PI) });
+          }
+        });
+      });
+      // What it is asked, and what it answers.
+      const asked = smooth(seg(t, ASK + 0.3, ASK + 0.8));
+      [
+        ["Where it is", "#d5dbe2", e("place")],
+        ["Day and hour", "#d5dbe2", e("time")],
+        ["How active the Sun was", SUN, e("active", 0.4)],
+        ["How strong the magnetic storms were", soft, smooth(seg(t, said("m9", "active") + 0.4, said("m9", "active") + 0.9))],
+      ].forEach(([name, fill, a], n) => p.text(name, MX, 222 + n * 50, { size: n < 3 ? 35 : 30, fill, align: "center", a: a * asked }));
+      p.arrow(MX, 398, MX, MY - 16, { stroke: soft, width: 4, a: asked * e("place") });
+      p.group({ a: gives }, () => {
+        p.arrow(MX, MY + 148, MX, MY + 198, { stroke: soft, width: 4 });
+        p.text("How dense the air usually is there", MX, MY + 252, { size: 37, weight: 620, fill: AIR, align: "center" });
+        const g = ctx.createLinearGradient(MX - 190, 0, MX + 190, 0);
+        g.addColorStop(0, "#24466b");
+        g.addColorStop(0.5, "#5aa2e6");
+        g.addColorStop(1, "#e6f4ff");
+        p.box(MX - 190, MY + 286, 380, 16, { r: 8, fill: g });
+        p.text("less", MX - 190, MY + 338, { size: 25, fill: soft });
+        p.text("more", MX + 190, MY + 338, { size: 25, fill: soft, align: "right" });
+      });
+      // One point asks and gets its answer. The rest follow.
+      const link = pulse(t, said("m9", "place") - 0.3, LIT + 1.6, 0.4, 0.6),
+        to = [MX - 268, MY + 66],
+        at = f => [lerp(from.x, to[0], f), lerp(from.y, to[1], f)];
+      p.dot(from.x, from.y, 21, { stroke: ink, width: 3, fill: null, a: link });
+      p.line([at(0.09), at(1)], { stroke: ink, width: 2.5, dash: [3, 9], a: link * 0.7 });
+      const go = seg(t, said("m9", "place"), said("m9", "active") + 0.5),
+        back = 1 - inOut(seg(t, ANSWER, ANSWER + 0.7));
+      if (go > 0 && go < 1) p.dot(...at(lerp(0.09, 1, (go * 3) % 1)), 7, { fill: ink });
+      if (back > 0 && back < 1) {
+        p.glow(...at(back), 34, "#8cc6ff", 0.9);
+        p.dot(...at(back), 8, { fill: heat(day.density[first]) });
+      }
+    });
+  }
+  function points(t) {
+    const un = inOut(seg(t, UNROLL, UNROLL + 1.7)),
+      leave = inOut(seg(t, EACH, EACH + 1.1));
+    if (leave >= 1) return daily(t, 1);
+    aim(t);
     globe.userData.sun.copy(sunDir);
     halo.userData.uniforms.uSun.value.copy(sunDir);
     globe.rotation.y = -0.4 + 0.02 * (t - M2);
@@ -198,7 +330,8 @@ export async function make({ p, ctx, cue, ends, said, data, picture, chapter }) 
         { stroke: "#9aa7b5", width: 2.5, a: (1 - un) * (ring[n][1] ? 0.1 : 0.55), cap: "butt" },
       );
     const went = inOut(seg(t, SAMPLE, SAMPLED)) * 48,
-      lit = seg(t, LIT, said("m2", "given")) * 60,
+      lit = seg(t, LIT, ends("m9") + 0.7) * 60,
+      wonder = lerp(-6, 54, seg(t, WONDER, ends("m2") + 0.1)),
       bx = 210,
       bw = 1500 / n48,
       by = 830,
@@ -219,19 +352,19 @@ export async function make({ p, ctx, cue, ends, said, data, picture, chapter }) 
       const v = onOrbit(u),
         at = onScreen(v, eye),
         hid = behind(v),
-        on = clamp((lit - n) / 6),
+        on = n === first ? smooth(seg(t, ANSWER + 0.6, ANSWER + 1)) : clamp((lit - n) / 6),
         colour = heat(day.density[n]),
         own = clamp(un * 1.5 - (rank[n] / n48) * 0.5),
         e = own * own * (3 - 2 * own),
         tx = bx + (rank[n] + 0.5) * bw,
-        r = lerp(lerp(8, 7 + (11 * day.density[n]) / top, on), 9, e) * born,
+        r = lerp(lerp(8, 7 + (11 * day.density[n]) / top, on) * (1 + 0.8 * Math.exp(-(((n - wonder) / 3) ** 2))), 9, e) * born,
         x = lerp(at.x, tx, e),
         y = lerp(at.y, by - scale(day.density[n]), e);
       if (e > 0) p.box(x - bw * 0.36, y, bw * 0.72, (by - y) * e, { r: 4, fill: colour, a: e });
       if (e < 1) {
         if (on > 0.5 && !hid) p.glow(x, y, r * 3.2, "#8cc6ff", (0.5 * (1 - e) * day.density[n]) / top);
         p.dot(x, y, r, {
-          fill: on > 0.02 ? mixAny(colour, on) : ink,
+          fill: mixColour(ink, colour, on),
           stroke: back,
           width: 2,
           a: (hid ? lerp(0.22, 1, e) : 1) * (1 - smooth(seg(e, 0.75, 1))),
@@ -242,7 +375,7 @@ export async function make({ p, ctx, cue, ends, said, data, picture, chapter }) 
     const u = day.u[0] + (went / 48) * laps * 2 * Math.PI,
       v = onOrbit(u),
       sp = onScreen(v, eye),
-      a = pulse(t, SAMPLE - 0.4, BOX + 0.3, 0.5) * (1 - un);
+      a = pulse(t, SAMPLE - 0.4, WONDER + 0.9, 0.5) * (1 - un);
     if (!behind(v)) {
       p.glow(sp.x, sp.y, 40, SAT, a);
       craftIcon(p, sp.x, sp.y, 0.8, { a });
@@ -254,33 +387,11 @@ export async function make({ p, ctx, cue, ends, said, data, picture, chapter }) 
       p.text(`${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`, x, 440, { size: 120, weight: 680 });
       p.text(`${Math.min(48, Math.floor(went))} points`, x, 510, { size: 40, weight: 600, fill: SAT });
     });
-    // What the atmosphere model needs and what it gives.
-    const box = pulse(t, BOX + 0.2, UNROLL + 0.2, 0.5, 0.5),
-      gives = smooth(seg(t, said("m2", "dense") - 0.5, said("m2", "dense") + 0.1)),
-      named = smooth(seg(t, said("m2", "called") - 0.1, said("m2", "called") + 0.5));
-    p.group({ a: box }, () => {
-      const X = 1190;
-      ["Where it is", "Day and hour", "How active the Sun was"].forEach((name, n) => {
-        const from = n < 2 ? said("m2", "tells") + n * 0.25 : said("m2", "active") - 0.35,
-          b = smooth(seg(t, from, from + 0.5));
-        p.text(name, X + 250, 270 + n * 52, { size: 34, fill: n === 2 ? SUN : "#d5dbe2", align: "center", a: b });
-      });
-      p.arrow(X + 250, 398, X + 250, 448, { stroke: soft, width: 4, a: smooth(seg(t, said("m2", "tells"), said("m2", "tells") + 0.5)) });
-      p.box(X, 466, 500, 118, { r: 20, fill: "#12161b", stroke: AIR, width: 2.5 });
-      p.text("atmosphere model", X + 250, 536, { size: 38, weight: 600, fill: "#d5dbe2", align: "center", a: 1 - named });
-      p.text("NRLMSIS 2.0", X + 250, 540, { size: 48, weight: 680, align: "center", a: named });
-      p.group({ a: gives }, () => {
-        p.arrow(X + 250, 600, X + 250, 650, { stroke: soft, width: 4 });
-        p.text("How dense the air is", X + 250, 706, { size: 38, weight: 620, fill: AIR, align: "center" });
-        const g = ctx.createLinearGradient(X + 60, 0, X + 440, 0);
-        g.addColorStop(0, "#24466b");
-        g.addColorStop(0.5, "#5aa2e6");
-        g.addColorStop(1, "#e6f4ff");
-        p.box(X + 60, 742, 380, 16, { r: 8, fill: g });
-        p.text("less", X + 60, 794, { size: 25, fill: soft });
-        p.text("more", X + 440, 794, { size: 25, fill: soft, align: "right" });
-      });
+    p.group({ a: pulse(t, said("m2", "how") - 0.4, BOX + 0.2, 0.5) }, () => {
+      p.text("How dense is the air", x, 420, { size: 58, weight: 660 });
+      p.text("at each of them?", x, 492, { size: 58, weight: 660 });
     });
+    model(t, onScreen(onOrbit(day.u[first]), eye));
     // The 48 of them, side by side.
     const flat = smooth(seg(un, 0.75, 1)) * (1 - smooth(clamp(leave * 1.6)));
     if (flat > 0) {
@@ -347,13 +458,9 @@ export async function make({ p, ctx, cue, ends, said, data, picture, chapter }) 
     ctx.restore();
     if (leave > 0) daily(t, smooth(clamp(leave * 1.7 - 0.7)));
   }
-  const mixAny = (rgb, k) => {
-    const v = rgb.match(/\d+/g).map(Number);
-    return `rgb(${v.map((c, n) => Math.round(lerp([239, 242, 245][n], c, k))).join(",")})`;
-  };
   /** And the same for every day. */
   function daily(t, a) {
-    const part = inOut(seg(t, EACH + 0.4, ends("m3") + 0.9));
+    const part = inOut(seg(t, EACH + 0.4, ends("m3") + 0.3));
     long.gridY([0, 100, 200, 300, 400, 500], String, { a });
     for (let y = 2017; y <= 2025; y++)
       p.text(y, long.px((Date.UTC(y, 6, 1) - DAY0) / 864e5), long.y + long.h + 42, { size: 26, fill: soft, align: "center", a });
@@ -534,6 +641,7 @@ export async function make({ p, ctx, cue, ends, said, data, picture, chapter }) 
       b = inOut(seg(t, said("m8", "b") - 0.3, said("m8", "fifth") + 0.4)),
       heartOn = smooth(seg(t, said("m8", "heart") - 0.4, said("m8", "heart") + 0.3));
     p.text("Sentinel-3A, compared with 2019", 210, 210, { size: 44, weight: 640, a: come });
+    p.text("how many times its value of that year", 210, 256, { size: 28, fill: soft, a: come });
     rel.gridY([0, 1, 4, 8, 12], v => (v ? `× ${v}` : "0"), { a: come, size: 26 });
     for (const y of years) p.text(y.anio, rel.px(y.anio), rel.y + rel.h + 42, { size: 26, fill: soft, align: "center", a: come });
     const f = years.map(y => [y.anio, y.medida_m_dia / base.medida_m_dia]),
