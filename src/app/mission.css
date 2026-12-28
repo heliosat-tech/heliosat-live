@@ -461,6 +461,25 @@ main > .mc-lead { margin: 2px 2px -2px; font-size: 16px; }
 .mc-more .mc-row { margin-top: 10px; }
 .mc-more .mc-row .mc-lead { margin: 0; }
 .mc-more .mc-pair { margin-top: 14px; }
+/* The film on the model, with its chapters next to it. */
+.mc-film-box { display: grid; grid-template-columns: minmax(0, 1fr) 286px; align-items: start; gap: 26px; margin-top: 16px; }
+.mc-film-screen { position: relative; aspect-ratio: 16 / 9; overflow: hidden; border-radius: 9px; background: #06080b; }
+.mc-film-screen :is(video, img) { display: block; width: 100%; height: 100%; object-fit: cover; }
+.mc-film-screen video { object-fit: contain; }
+.mc-film-screen > button { position: absolute; inset: 0; color: #14100a; }
+.mc-film-screen > button:focus-visible { outline-offset: -4px; border-radius: 9px; }
+/* The button sits on the Sun of the picture, below the title. */
+.mc-film-screen i { position: absolute; top: 67.6%; left: 50%; display: grid; place-items: center; width: 78px; height: 78px; margin: -39px 0 0 -39px; padding-left: 4px; border-radius: 50%; background: var(--sun); box-shadow: 0 8px 40px #0009; transition: transform .2s; }
+.mc-film-screen > button:hover i { transform: scale(1.07); }
+.mc-film-screen span { position: absolute; right: 12px; bottom: 12px; padding: 2px 8px; border-radius: 5px; background: #06080bcc; font-size: 13px; color: var(--foreground); }
+.mc-film ol button { position: relative; display: grid; grid-template-columns: 38px minmax(0, 1fr); gap: 10px; width: 100%; padding: 9px 12px; border-radius: 7px; text-align: left; color: #c6ced7; }
+.mc-film ol span { color: var(--muted-foreground); }
+.mc-film ol button:hover { background: var(--accent); }
+.mc-film ol [aria-current=true] { background: var(--accent); color: var(--foreground); }
+.mc-film ol [aria-current=true] span { color: var(--sun); }
+.mc-film-text { columns: 2 380px; column-gap: 44px; margin-top: 14px; }
+.mc-film-text > div { break-inside: avoid; padding-bottom: 16px; }
+.mc-film-text p { margin-top: 3px; line-height: 1.6; color: #c6ced7; }
 /* Several readings one above the other, on the same dates. */
 .mc-ahead .mc-lead { margin-block: 10px 0; }
 .mc-stand-in { margin-top: 12px; padding: 9px 13px; border-radius: 8px; background: var(--accent); font-size: 13.5px; }
@@ -580,6 +599,8 @@ main > .mc-lead { margin: 2px 2px -2px; font-size: 16px; }
   .mc-track { grid-template-columns: 140px minmax(0, 1fr); gap: 0 44px; }
   .mc-pair { grid-template-columns: minmax(0, 1fr); gap: 12px; }
   .mc-panel { padding: 20px; }
+  .mc-film-box { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  .mc-film ol { columns: 2 260px; column-gap: 12px; margin-inline: -12px; }
 }
 @media (max-width: 860px) {
   .mc .mc-jump { display: inline-block; color: var(--sun); }
@@ -648,6 +669,8 @@ main > .mc-lead { margin: 2px 2px -2px; font-size: 16px; }
   .mc-orbit { padding: 180px 16px 20px; }
   .mc-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .mc-facts > :last-child:nth-child(odd) { grid-column: 1 / -1; }
+  .mc-film-screen { margin-inline: -16px; border-radius: 0; }
+  .mc-film-screen i { width: 58px; height: 58px; margin: -29px 0 0 -29px; }
   .mc-sky { padding: 16px; }
   .mc-sun { margin: -16px -16px 0; }
   .mc-sun figcaption { padding-inline: 16px; }

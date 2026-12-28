@@ -1,0 +1,11 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>HELIOSAT model video</title>
+<style>
+  @font-face { font-family: Inter; src: url(/assets/inter.woff2) format("woff2"); font-weight: 100 900; }
+  @font-face { font-family: Inter; src: url(/assets/inter-greek.woff2) format("woff2"); font-weight: 100 900; unicode-range: U+0370-03FF; }
+  body { margin: 0; background: #000; } canvas { display: block; }
+</style>
+<canvas id="stage" width="1920" height="1080"></canvas>
+<script type="importmap">{ "imports": { "three": "/three/build/three.module.js", "three/addons/": "/three/examples/jsm/" } }</script>
+<script type="module" src="/src/main.js"></script>
