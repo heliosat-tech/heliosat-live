@@ -4,7 +4,7 @@ A public website about what atmospheric drag does to a satellite. For any satell
 
 | View | What it answers |
 |---|---|
-| `/` | What is happening to one satellite, what drag will do to it in the coming weeks, what it has done lately and whether there is a storm. Without a list of satellites it shows the ISS as an example. |
+| `/` | What is happening to one satellite, what drag will do to it in the coming weeks, what it has done lately and whether there is a storm. Without a list of satellites it shows the ISS as an example. At the bottom, a film of nine minutes explains the model behind the figures. |
 | `/?view=satellites` | The satellites that the user follows, with what each one is doing, its altitude, what drag takes and when it would fall. Also where they are on the globe, a layer with the density of the air (250 to 800 km) and space-weather alerts. |
 | `/?view=forecast&sat=25544` | The drag forecast of a satellite in orbit, or of one in design: altitude loss, time left in orbit, the delta-v or propellant to hold its altitude, the five-year rule, other altitudes and a storm like the one of May 2024. |
 | `/?view=weather` | Whether there is a storm and what comes next, beside the Sun as it looks now. Then the way of a storm in one drawing, from the Sun to a satellite, with the readings of each step now, on a calm day and in a storm like the one of May 2024. After that, what it does to the drag of any satellite over days, weeks and years, what it costs each one in the list and the NOAA bulletins. |
@@ -47,6 +47,8 @@ They are in `public/research/drag/`. The first three are copies of the ones in t
 | `storms.json` | The days with a strong geomagnetic storm (G3 or more) since 1957, from the Kp index of GFZ Potsdam (CC BY 4.0). Built here with [`scripts/storm-days.mjs`](scripts/storm-days.mjs). The page adds those of the last 400 days, so once a year is enough. |
 
 The drawing of the way of a storm has four small pictures of its own. Those of the Earth come from the maps of the overview, with [`scripts/earth-pictures.mjs`](scripts/earth-pictures.mjs), and those of the Sun from the archive of NASA's SDO, with [`scripts/sun-pictures.mjs`](scripts/sun-pictures.mjs).
+
+The film at the bottom of the overview is in `public/video/`, with its captions and chapters. It is made with code, and [`scripts/model-video/`](scripts/model-video/README.md) tells how to change it and make it again.
 
 **Licence of the density model.** NRL allows the use of NRLMSIS 2.x for academic, non-commercial purposes only, and `model.json` comes from it. A commercial use needs their written consent or another model. It is still an open item of the [deployment checklist](docs/LEO_PUBLIC_DEPLOYMENT_CHECKLIST.md). The density layer of the globe uses [NRLMSISE-00](src/lib/density-model-source/README.md) instead.
 

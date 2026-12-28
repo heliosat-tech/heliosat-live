@@ -12,6 +12,7 @@ import type { L1ForecastPanelData } from "@/services/l1ForecastPanelService";
 import type { KpPoint, NoaaOutlookDay, ObservedStormScales } from "@/services/noaaStormScalesService";
 import { EventList } from "./EventList";
 import { MissionLink } from "./MissionLink";
+import { ModelVideo } from "./ModelVideo";
 import { OrbitPanel } from "./OrbitPanel";
 import { SatelliteSearch } from "./SatelliteSearch";
 import { WeatherSummary } from "./WeatherSummary";
@@ -32,6 +33,7 @@ export function Overview({ satellite, example, onAdd, orbits, ...weather }: Prop
     <div className="mc-grid"><OrbitPanel id={id} name={name} tle={orbit?.value ?? null} missing={missing} entry={entry}/><WeatherSummary {...weather}/></div>
     {/* When its orbit cannot be read, the panel above already says why. */}
     {!(entry?.failed && !summary) && (summary && !summary.outlook ? <Lately id={id} summary={summary}/> : <div className="mc-grid is-even"><Ahead id={id} summary={summary}/><Lately id={id} summary={summary}/></div>)}
+    <ModelVideo/>
   </>;
 }
 
