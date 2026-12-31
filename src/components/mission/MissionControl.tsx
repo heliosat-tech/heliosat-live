@@ -3,7 +3,7 @@
 import { useEffect, useMemo } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import dynamic from "next/dynamic";
-import { Bell, ChevronDown, LoaderCircle, Plus, Satellite } from "lucide-react";
+import { Bell, ChevronDown, LoaderCircle, Lock, Plus, Satellite } from "lucide-react";
 import { EXAMPLES, type FleetItem } from "@/lib/fleet";
 import { latestKpOf } from "@/lib/space-weather-words";
 import { useFleet } from "@/lib/use-fleet";
@@ -26,15 +26,16 @@ const DragForecast = dynamic(() => import("../drag-forecast"), { loading: Loadin
 const Fleet = dynamic(() => import("./Fleet").then(module => module.Fleet), { loading: Loading });
 const SpaceWeather = dynamic(() => import("./SpaceWeather").then(module => module.SpaceWeather), { loading: Loading });
 const OrbitHistory = dynamic(() => import("./OrbitHistory").then(module => module.OrbitHistory), { loading: Loading });
+const PrivatePage = dynamic(() => import("./PrivatePage").then(module => module.PrivatePage), { loading: Loading });
 
-type Props = { sources: SourceStatus[]; observed: ObservedStormScales | null; outlook: NoaaOutlookDay[]; kp: KpPoint[]; l1: L1ForecastPanelData; alerts: NoaaAlertsResponse };
-/** Name of each view, and a shorter one for phones. */
-const VIEWS = { overview: ["Overview", "Overview"], satellites: ["My satellites", "Satellites"], forecast: ["Drag forecast", "Forecast"], weather: ["Space weather", "Weather"], analysis: ["Orbit history", "History"] } as const;
+type Props = { sources: SourceStatus[]; observed: ObservedStormScales | null; outlook: NoaaOutlookDay[]; kp: KpPoint[]; l1: L1ForecastPanelData; alerts: NoaaAlertsResponse; hasPrivate: boolean };
+/** Name of each view, and a shorter one for phones, where the private one only has its lock. */
+const VIEWS = { overview: ["Overview", "Overview"], satellites: ["My satellites", "Satellites"], forecast: ["Drag forecast", "Forecast"], weather: ["Space weather", "Weather"], analysis: ["Orbit history", "History"], private: ["Private", ""] } as const;
 type View = keyof typeof VIEWS;
 
-export function MissionControl({ sources, observed, outlook, kp, l1, alerts }: Props) {
+export function MissionControl({ sources, observed, outlook, kp, l1, alerts, hasPrivate }: Props) {
   const fleet = useFleet(), search = useSearchParams(), router = useRouter(), { items, selected, ready, select } = fleet;
-  const tab = search.get("view") ?? "", view: View = Object.hasOwn(VIEWS, tab) ? tab as View : "overview";
+  const views = (Object.keys(VIEWS) as View[]).filter(key => key !== "private" || hasPrivate), view = views.find(key => key === search.get("view")) ?? "overview";
   // Notifications of strong storms have to work in every view, so they live here.
   const live = useLiveForecast(l1), notifications = useStormNotifications(live);
 
@@ -56,7 +57,7 @@ export function MissionControl({ sources, observed, outlook, kp, l1, alerts }: P
   const satellite: FleetItem | null = id === null ? null : [...items, ...EXAMPLES].find(item => item.id === id) ?? { id, name: orbits.get(id)?.value?.name ?? `NORAD ${id}` };
   // One that is not on the list only lives in the address, so the links have to carry it.
   const extra = asked !== null && asked !== selected ? `sat=${asked}` : null;
-  const hrefOf = (key: View) => { const query = [key !== "overview" && `view=${key}`, key !== "satellites" && key !== "weather" && extra].filter(Boolean).join("&"); return query ? `?${query}` : "/"; };
+  const hrefOf = (key: View) => { const query = [key !== "overview" && `view=${key}`, key !== "satellites" && key !== "weather" && key !== "private" && extra].filter(Boolean).join("&"); return query ? `?${query}` : "/"; };
   const listed = items.some(item => item.id === id), example = view === "overview" && !items.length && asked === null;
   const go = (next: number) => { select(next); if (asked !== null) window.history.replaceState(null, "", view === "overview" ? "/" : `?view=${view}`); };
 
@@ -80,10 +81,10 @@ export function MissionControl({ sources, observed, outlook, kp, l1, alerts }: P
           </g>
         </svg>HelioSat
       </MissionLink>
-      <nav aria-label="Views">{(Object.keys(VIEWS) as View[]).map(key => <MissionLink key={key} href={hrefOf(key)} aria-label={VIEWS[key][0]} aria-current={key === view ? "page" : undefined}><span>{VIEWS[key][0]}</span><span>{VIEWS[key][1]}</span></MissionLink>)}</nav>
+      <nav aria-label="Views">{views.map(key => <MissionLink key={key} href={hrefOf(key)} aria-label={VIEWS[key][0]} aria-current={key === view ? "page" : undefined}>{key === "private" && <Lock size={14} aria-hidden="true"/>}<span>{VIEWS[key][0]}</span><span>{VIEWS[key][1]}</span></MissionLink>)}</nav>
     </TopStatusBar>
     <main id="mission" tabIndex={-1} className={view === "analysis" ? "is-wide" : undefined}>
-      <div className="mc-title">
+      {view !== "private" && <div className="mc-title">
         <h1>{VIEWS[view][0]}</h1>
         {(view === "overview" || view === "analysis") && satellite && !example && <div className="mc-actions">
           {items.length > 0 && <label className="mc-select"><Satellite size={16}/><select aria-label="Satellite" value={satellite.id} onChange={event => go(Number(event.target.value))}>
@@ -92,13 +93,14 @@ export function MissionControl({ sources, observed, outlook, kp, l1, alerts }: P
           {view === "analysis" ? <SatelliteSearch label="Look at another satellite" placeholder="Look at another satellite" onPick={look}/> : listed && <MissionLink className="mc-button" href="?view=satellites"><Plus size={15}/>Add a satellite</MissionLink>}
         </div>}
         {view === "forecast" && <p className="mc-caption">Research estimates that only count drag</p>}
-      </div>
+      </div>}
       {active.length > 0 && <Alarm active={active}/>}
       {view === "overview" && (satellite ? <Overview satellite={satellite} example={example} onAdd={item => fleet.add(item)} orbits={orbits} live={live} observed={observed} outlook={outlook} kp={kp}/> : <Loading/>)}
       {view === "satellites" && <Fleet orbits={orbits} live={env} alerts={active}/>}
       {view === "forecast" && <DragForecast/>}
       {view === "weather" && <SpaceWeather live={live} observed={observed} outlook={outlook} kp={kp} alerts={alerts} notifications={notifications} fleet={items} selected={selected}/>}
       {view === "analysis" && (satellite ? <OrbitHistory key={satellite.id} satellite={satellite} orbits={orbits}/> : <Loading/>)}
+      {view === "private" && <PrivatePage/>}
     </main>
   </div>;
 }

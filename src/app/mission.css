@@ -69,6 +69,7 @@
 .mc nav a:hover, .mc nav [aria-current] { color: var(--foreground); }
 .mc nav [aria-current] { border-color: var(--sun); }
 .mc nav a span + span { display: none; }
+.mc nav a > svg { margin-right: 7px; }
 .mc-tools { display: flex; align-items: center; gap: 4px; margin-left: auto; white-space: nowrap; }
 .mc-menu { position: relative; }
 .mc-menu > button { display: flex; align-items: center; gap: 7px; min-height: 36px; padding: 6px 9px; border-radius: 7px; font-size: 13px; color: #d2d9e0; }
@@ -472,15 +473,42 @@ main > .mc-lead { margin: 2px 2px -2px; font-size: 16px; }
 .mc-film-screen i { position: absolute; top: 67.6%; left: 50%; display: grid; place-items: center; width: 78px; height: 78px; margin: -39px 0 0 -39px; padding-left: 4px; border-radius: 50%; background: var(--sun); box-shadow: 0 8px 40px #0009; transition: transform .2s; }
 .mc-film-screen > button:hover i { transform: scale(1.07); }
 .mc-film-screen span { position: absolute; right: 12px; bottom: 12px; padding: 2px 8px; border-radius: 5px; background: #06080bcc; font-size: 13px; color: var(--foreground); }
-.mc-film-box > div > .mc-button { margin-top: 12px; }
-.mc-film ol button { position: relative; display: grid; grid-template-columns: 38px minmax(0, 1fr); gap: 10px; width: 100%; padding: 9px 12px; border-radius: 7px; text-align: left; color: #c6ced7; }
-.mc-film ol span { color: var(--muted-foreground); }
+.mc-film-box > div > .mc-button, .mc-film-captions { margin-top: 12px; }
+.mc-film-captions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.mc-film-captions > span { display: inline-flex; align-items: center; gap: 7px; margin-right: 4px; font-size: 13.5px; color: #c6ced7; }
+.mc-film ol button { position: relative; display: grid; grid-template-columns: 38px minmax(0, 1fr); gap: 10px; width: 100%; padding: 9px 12px; border-radius: 7px; text-align: left; font-variant-numeric: normal; color: #c6ced7; }
+.mc-film ol span { font-variant-numeric: tabular-nums; color: var(--muted-foreground); }
 .mc-film ol button:hover { background: var(--accent); }
 .mc-film ol [aria-current=true] { background: var(--accent); color: var(--foreground); }
 .mc-film ol [aria-current=true] span { color: var(--sun); }
 .mc-film-text { columns: 2 380px; column-gap: 44px; margin-top: 14px; }
 .mc-film-text > div { break-inside: avoid; padding-bottom: 16px; }
 .mc-film-text p { margin-top: 3px; line-height: 1.6; color: #c6ced7; }
+.mc-film-text p + p { margin-top: 9px; }
+/* The private tab: its door, and then the parts of the work, each one with a picture of the film. */
+.mc-door { display: grid; justify-items: center; padding-block: 60px 44px; text-align: center; }
+.mc-door > i { display: grid; place-items: center; width: 54px; height: 54px; margin-bottom: 14px; border-radius: 50%; background: var(--accent); color: var(--sun); }
+.mc-door form { width: min(100%, 380px); }
+.mc-door label { display: block; margin-top: 4px; color: var(--muted-foreground); }
+.mc-door form > div { display: flex; gap: 9px; margin-top: 18px; }
+.mc-door input { flex: 1; min-width: 0; min-height: 42px; padding: 8px 13px; border: 1px solid var(--input); border-radius: 7px; background: var(--background); font-size: 16px; }
+.mc-door .mc-button { min-width: 84px; }
+.mc-door form > p { min-height: 44px; margin-top: 11px; color: var(--caution-text); }
+.mc-title.is-study { flex-wrap: nowrap; align-items: flex-start; }
+.mc-title.is-study .mc-button { flex: none; }
+.mc-film.is-study ol button { grid-template-columns: 42px minmax(0, 1fr); }
+.mc-more > .mc-actions { margin-top: 2px; }
+.mc-parts { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr)); gap: 0 28px; margin: 18px 0 -26px; }
+.mc-parts li { display: grid; grid-row: span 4; grid-template-rows: subgrid; padding-bottom: 32px; }
+.mc-parts button { position: relative; aspect-ratio: 16 / 9; overflow: hidden; border: 1px solid var(--border); border-radius: 9px; background: #06080b; }
+.mc-parts img { display: block; width: 100%; height: 100%; }
+.mc-parts button:hover { border-color: #5b6571; }
+.mc-parts button span { position: absolute; right: 9px; top: 9px; display: flex; align-items: center; gap: 6px; padding: 3px 9px; border-radius: 5px; background: #1b2027e6; font-size: 12.5px; }
+.mc-parts button:hover span { background: var(--sun); color: #14100a; }
+.mc-parts h3 { margin-top: 13px; }
+.mc-parts p { margin-top: 5px; line-height: 1.6; color: #c6ced7; }
+.mc-parts h3 + p { margin-top: 2px; line-height: 1.45; color: var(--muted-foreground); }
+.mc-parts b { margin-right: 3px; font-size: 20px; font-weight: 580; letter-spacing: -.02em; color: var(--sun); }
 /* Several readings one above the other, on the same dates. */
 .mc-ahead .mc-lead { margin-block: 10px 0; }
 .mc-stand-in { margin-top: 12px; padding: 9px 13px; border-radius: 8px; background: var(--accent); font-size: 13.5px; }
@@ -666,12 +694,15 @@ main > .mc-lead { margin: 2px 2px -2px; font-size: 16px; }
   .mc nav { justify-content: space-between; gap: 4px; font-size: clamp(12px, 3.4vw, 13.5px); }
   .mc nav a span { display: none; }
   .mc nav a span + span { display: inline; }
+  .mc nav a > svg { width: 16px; height: 16px; margin: 0; }
   .mc-panel { padding: 17px 16px; }
   .mc-orbit { padding: 180px 16px 20px; }
   .mc-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .mc-facts > :last-child:nth-child(odd) { grid-column: 1 / -1; }
   .mc-film-screen { margin-inline: -16px; border-radius: 0; }
   .mc-film-screen i { width: 58px; height: 58px; margin: -29px 0 0 -29px; }
+  /* Its picture has one more line above the Sun. */
+  .mc-film.is-study .mc-film-screen i { width: 48px; height: 48px; margin: -20px 0 0 -24px; }
   .mc-sky { padding: 16px; }
   .mc-sun { margin: -16px -16px 0; }
   .mc-sun figcaption { padding-inline: 16px; }

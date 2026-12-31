@@ -87,6 +87,12 @@ After signing out the list stays in that browser, and whatever changes there joi
 
 The links of the emails lead to [`/auth/callback`](src/app/auth/callback/route.ts). They only sign in the browser that asked for them. In any other one, the address is confirmed all the same and the page asks to sign in. Supabase needs the address of the site as *Site URL* and `…/auth/callback` among the *Redirect URLs*.
 
+## The private tab
+
+The site can have one more tab, "Private", with a lock. It only exists where the server has a password for it and something to show, so the public site does not have it. What it shows comes from the folder `private/study/`. Git ignores it and the deployments leave it out, so neither the film nor its texts are in this repository.
+
+`node scripts/private-password.mjs` asks for the password and keeps a salted hash of it in `.env.local`, never the password itself. Whoever enters it gets a signed cookie that lasts twelve hours, and the server only gives the film, its subtitles and its texts to whoever brings that cookie. After five wrong tries one has to wait, and each new one doubles the wait. All of it is in [`private-gate.ts`](src/lib/private-gate.ts).
+
 ## Known limitations
 
 - **Mean altitude and height right now are different things.** The mean altitude comes from how many laps a day a satellite makes. The height of the moment comes from SGP4 over the real shape of the Earth and changes along each lap. When it changes by more than 200 km, the list gives the lowest and the highest point, because most of the drag comes from the lowest part.
@@ -167,6 +173,7 @@ src/
 │   ├── use-account.ts           # Who is signed in, and whether everything is saved
 │   ├── orbit-history.ts         # Daily orbits and manoeuvres from the public archive
 │   ├── orbit-record.ts          # What the chart of that history shows in any stretch of time
+│   ├── private-gate.ts          # The password and the cookie of the private tab
 │   ├── drag-model.ts            # The density table and the drag of an orbit
 │   ├── drag-forecast.ts         # Measures the drag of a satellite and looks ahead
 │   ├── drag-source.ts           # Which drag to use when it cannot be measured

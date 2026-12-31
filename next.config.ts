@@ -3,6 +3,8 @@ import path from "node:path";
 
 const nextConfig: NextConfig = {
   serverExternalPackages: ['parquetjs-lite'],
+  // What the private tab shows stays on this computer, even if a deployment is ever prepared here.
+  outputFileTracingExcludes: { '/*': ['./private/**/*'] },
   // These data files are read from disk at request time (process.cwd()/data/...). On serverless
   // deploys Next must be told to bundle them with the functions that read them, or the live
   // forecast (ML model) and historical heatmaps (OMNI/ACE archives) silently fall back to empty.

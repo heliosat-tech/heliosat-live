@@ -39,6 +39,8 @@ data/console/*
 # University report (sources, generated plots, compiled PDF) — local only
 docs/report/
 tmp/
+# The private tab: its film, texts and the programs that make them. This repository is public, so they stay on this computer.
+/private/
 output/pdf/*.aux
 output/pdf/*.fdb_latexmk
 output/pdf/*.fls
